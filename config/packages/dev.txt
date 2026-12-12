@@ -1,0 +1,5 @@
+# Development
+go rustup uv python-pipx npm clang cmake meson ninja namcap
+neovim tmux bash-language-server lua-language-server pyright tree-sitter-cli
+stow jq ripgrep fd fzf bat eza zoxide yazi zk tokei tidy websocat
+dbeaver sqlitebrowser platformio-core-udev rpmextract symlinks

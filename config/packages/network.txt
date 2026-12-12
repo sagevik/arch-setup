@@ -1,0 +1,4 @@
+# Network, Bluetooth, firewall, sync
+networkmanager network-manager-applet nss-mdns avahi
+bluez bluez-utils bluez-obex blueman
+ufw ufw-extras sshfs syncthing wget

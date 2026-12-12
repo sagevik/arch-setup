@@ -1,0 +1,2 @@
+# GTK/icon/cursor/font theme used in gsettings
+adwaita-fonts adwaita-icon-theme adwaita-cursors

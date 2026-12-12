@@ -1,0 +1,3 @@
+librewolf chromium
+mpv mpv-mpris vlc vlc-plugin-ffmpeg vlc-plugin-x264 zathura zathura-pdf-poppler swayimg
+gimp obs-studio handbrake keepassxc signal-desktop qalculate-gtk veracrypt

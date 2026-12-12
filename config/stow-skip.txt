@@ -1,0 +1,6 @@
+# Stow packages in ~/dots that are never deployed
+drift
+qt6ct
+rofi
+x
+swaync

@@ -1,0 +1,2 @@
+# Work machine extras (CUDA stack to be added once the machine is surveyed)
+globalprotect-openconnect opencl-nvidia

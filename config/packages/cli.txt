@@ -1,0 +1,1 @@
+zsh fastfetch chafa inxi tldr trash-cli tree 7zip zip newsboat yt-dlp lynx diskonaut inotify-tools btop htop

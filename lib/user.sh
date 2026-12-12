@@ -1,0 +1,163 @@
+# shellcheck shell=bash
+# User-level setup: toolchains, own repos (clone/build), dotfiles (stow).
+# Everything runs as $USERNAME via as_user.
+
+user_dirs() {
+    local home="/home/$USERNAME" vm="/home/$USERNAME/$VM_IMAGES_DIR"
+    as_user "mkdir -p '$home/.local/bin' '$home/Develop' '${vm%/*}'"
+    if [[ ! -d $vm ]]; then
+        as_user "mkdir -p '$vm'"
+        run chattr +C "$vm"          # NOCOW for VM disk images; only works while empty
+    fi
+}
+
+setup_toolchains() {
+    info "Toolchains"
+    if have rustup; then as_user 'rustup default stable >/dev/null'; fi
+}
+
+# repos.conf line: name | url | dest (relative to ~) | action
+#   action: stow | link:<path relative to ~> | make | cargo | clone
+repo_lines() { sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$ARCH_SETUP_ROOT/config/repos.conf"; }
+
+trim() { local s=$1; s=${s#"${s%%[![:space:]]*}"}; printf '%s' "${s%"${s##*[![:space:]]}"}"; }
+
+push_url() {   # https://host/user/repo(.git) -> ssh://git@host/user/repo.git
+    local u=${1%.git}
+    [[ $u == https://* ]] || { printf '%s' "$1"; return; }
+    u=${u#https://}
+    printf 'ssh://git@%s.git' "$u"
+}
+
+auth_url() {   # auth_url URL TOKEN -> https://<owner>:<token>@host/owner/repo.git
+    local rest=${1#https://} owner
+    owner=${rest#*/}; owner=${owner%%/*}
+    printf 'https://%s:%s@%s' "$owner" "$2" "$rest"
+}
+
+sync_repo() {   # sync_repo NAME URL DEST [private]
+    local name=$1 url=$2 dest=$3 private=${4:-} home="/home/$USERNAME" ts clone_url=$2
+    ts=$(date +%Y%m%d-%H%M%S)
+    if [[ -n $private ]]; then
+        if [[ -d $home/$dest/.git ]]; then
+            log "$name: private repo already present, not updated"; return 0
+        fi
+        if [[ -z ${GIT_TOKEN-} ]]; then
+            warn "$name: private repo skipped (no token). Later: git clone $(push_url "$url") ~/$dest"
+            return 1
+        fi
+        clone_url=$(auth_url "$url" "$GIT_TOKEN")
+    fi
+    if [[ $name == dots && -e $home/$dest ]]; then
+        # User rule: an existing ~/dots is kept as ~/dots-backup-<timestamp>, then cloned fresh.
+        as_user "mv '$home/$dest' '$home/$dest-backup-$ts'"
+        DOTS_BACKUP="$home/$dest-backup-$ts"
+        log "existing ~/$dest moved to ~/$dest-backup-$ts"
+    fi
+    if [[ -d $home/$dest/.git ]]; then
+        if [[ -n $(as_user "git -C '$home/$dest' status --porcelain" 2>/dev/null) ]]; then
+            warn "$name: local changes in ~/$dest, not updating"
+        else
+            as_user "git -C '$home/$dest' pull --ff-only" || warn "$name: pull failed"
+        fi
+    else
+        if [[ -e $home/$dest ]]; then
+            as_user "mv '$home/$dest' '$home/$dest-backup-$ts'"
+            warn "$name: ~/$dest existed without git, moved to ~/$dest-backup-$ts"
+        fi
+        as_user "mkdir -p '$(dirname "$home/$dest")' && git clone --quiet '$clone_url' '$home/$dest'" \
+            || return 1
+        # Never keep a token in .git/config; fetch over HTTPS, push over SSH.
+        as_user "git -C '$home/$dest' remote set-url origin '$url' &&
+                 git -C '$home/$dest' remote set-url --push origin '$(push_url "$url")'" || true
+    fi
+}
+
+build_repo() {   # build_repo NAME DEST ACTION
+    local name=$1 dest="/home/$USERNAME/$2" action=$3
+    case $action in
+        make)
+            as_user "cd '$dest' && make install INSTALL_DIR=\$HOME/.local/bin BINDIR=\$HOME/.local/bin DESTDIR=" \
+                || warn "$name: build failed" ;;
+        cargo)
+            if [[ -f $dest/pyproject.toml ]]; then
+                as_user "cd '$dest' && uv tool install --force ." || warn "$name: uv tool install failed"
+            else
+                as_user "cd '$dest' && cargo install --locked --path . --root \$HOME/.local" \
+                    || warn "$name: cargo install failed"
+            fi ;;
+        link:*)
+            local link="/home/$USERNAME/${action#link:}"
+            if [[ -e $link && ! -L $link ]]; then
+                as_user "mv '$link' '$link-backup-$(date +%Y%m%d-%H%M%S)'"
+            fi
+            as_user "mkdir -p '$(dirname "$link")' && ln -sfn '$dest' '$link'" ;;
+        stow) deploy_dotfiles "$dest" ;;
+        clone) : ;;
+        *) warn "$name: unknown action '$action'" ;;
+    esac
+}
+
+setup_repos() {
+    info "Own repositories"
+    local line name url dest action flags
+    while IFS= read -r line; do
+        IFS='|' read -r name url dest action flags <<<"$line"
+        name=$(trim "$name") url=$(trim "$url") dest=$(trim "$dest")
+        action=$(trim "$action") flags=$(trim "${flags-}")
+        [[ -n $url ]] || { warn "$name: no URL in config/repos.conf, skipped"; continue; }
+        log "$name -> ~/$dest ($action${flags:+, $flags})"
+        if (( DRY_RUN )); then continue; fi
+        if ! sync_repo "$name" "$url" "$dest" "${flags/private/1}"; then
+            [[ $flags == *private* && -z ${GIT_TOKEN-} ]] || warn "$name: clone failed"
+            continue
+        fi
+        build_repo "$name" "$dest" "$action"
+    done < <(repo_lines)
+}
+
+repos_need_token() { repo_lines | awk -F'|' '$5 ~ /private/ {found=1} END {exit !found}'; }
+
+# Stow packages for this host: <pkg>_<host> replaces <pkg>; other hosts' variants
+# and the skip list are left out.
+stow_plan() {   # stow_plan DOTSDIR -> package names
+    local dots=$1 d pkg skip
+    skip=" $(read_list "$ARCH_SETUP_ROOT/config/stow-skip.txt" | tr '\n' ' ') "
+    for d in "$dots"/*/; do
+        pkg=$(basename "$d")
+        [[ $skip == *" $pkg "* ]] && continue
+        if [[ $pkg == *_* && -d $dots/${pkg%_*} ]]; then
+            [[ ${pkg##*_} == "$HOSTNAME_SET" ]] && echo "$pkg"
+            continue
+        fi
+        [[ -d $dots/${pkg}_$HOSTNAME_SET ]] && continue
+        echo "$pkg"
+    done
+}
+
+# Move plain files that would block stow into ~/dots-backup-<ts>/ (same relative path).
+backup_conflicts() {   # backup_conflicts DOTSDIR PKG BACKUPDIR
+    local dots=$1 pkg=$2 bak=$3 rel target real
+    while IFS= read -r -d '' rel; do
+        rel=${rel#./}
+        target="/home/$USERNAME/$rel"
+        [[ -e $target || -L $target ]] || continue
+        real=$(readlink -f "$target" 2>/dev/null || true)
+        [[ $real == "$dots/$pkg/$rel" ]] && continue
+        [[ -L $target && ! -e $target ]] && { as_user "rm -f '$target'"; continue; }   # dangling link
+        as_user "mkdir -p '$bak/$(dirname "$rel")' && mv '$target' '$bak/$rel'"
+        log "backed up ~/$rel"
+    done < <(cd "$dots/$pkg" && find . -mindepth 1 \( -type f -o -type l \) -print0)
+}
+
+deploy_dotfiles() {   # deploy_dotfiles DOTSDIR
+    local dots=$1 pkgs=() pkg bak
+    bak=${DOTS_BACKUP:-/home/$USERNAME/dots-backup-$(date +%Y%m%d-%H%M%S)}
+    mapfile -t pkgs < <(stow_plan "$dots")
+    info "Stowing ${#pkgs[@]} dotfile packages for $HOSTNAME_SET"
+    log "${pkgs[*]}"
+    for pkg in "${pkgs[@]}"; do
+        backup_conflicts "$dots" "$pkg" "$bak"
+        as_user "cd '$dots' && stow --restow --target=\$HOME '$pkg'" || warn "stow failed: $pkg"
+    done
+}

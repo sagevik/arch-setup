@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# archupdate: system update for the snapper + Limine setup.
+# Replacement for the timeshift/grub version in ~/scripts/bin/archupdate:
+#   - no manual snapshots: snap-pac takes a pre/post pair around every pacman run,
+#     limine-snapper-sync adds them to the boot menu (max 10, oldest dropped)
+#   - no grub-mkconfig: the Limine mkinitcpio hook updates boot entries itself
+set -euo pipefail
+
+notify() { printf '%s\n' "$*"; command -v notify-send >/dev/null && notify-send -a archupdate "archupdate" "$*" || true; }
+
+repo=$(checkupdates 2>/dev/null || true)
+aur=$(yay -Qua 2>/dev/null || true)
+if [[ -z $repo && -z $aur ]]; then notify "No updates available"; exit 0; fi
+
+printf '\e[1mRepo updates (%d):\e[0m\n%s\n' "$(grep -c . <<<"$repo" || true)" "$repo"
+[[ -n $aur ]] && printf '\e[1mAUR updates (%d):\e[0m\n%s\n' "$(grep -c . <<<"$aur")" "$aur"
+read -r -p "Proceed? [Y/n] " a
+[[ ${a,,} == n* ]] && { notify "Update canceled by user"; exit 0; }
+
+kernel_before=$(uname -r)
+if ! sudo pacman -Syu; then notify "Package update failed"; exit 1; fi
+if [[ -n $aur ]]; then yay -Sua || notify "AUR update failed (repo update is done)"; fi
+
+last=$(snapper -c root list --columns number,description 2>/dev/null | tail -n 2 | tr -s ' │|' ' ' || true)
+notify "Finished updating. Latest snapshots: ${last:-?}"
+if [[ ! -d /usr/lib/modules/$kernel_before ]]; then
+    notify "Kernel updated: reboot to use it"
+fi
