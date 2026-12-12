@@ -85,7 +85,7 @@ ask_questions() {
 
     if [[ -z $HOSTNAME_SET ]]; then
         HOSTNAME_SET=$(choose "Hostname" "${KNOWN_HOSTS[@]}" other)
-        [[ $HOSTNAME_SET == other ]] && HOSTNAME_SET=$(ask "Hostname")
+        if [[ $HOSTNAME_SET == other ]]; then HOSTNAME_SET=$(ask "Hostname"); fi
     fi
     [[ $HOSTNAME_SET =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || die "Invalid hostname: $HOSTNAME_SET"
     load_host "$HOSTNAME_SET"

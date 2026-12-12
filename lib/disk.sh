@@ -95,6 +95,7 @@ create_subvols() {
 
 disk_fresh() {
     info "Partitioning $DISK (all data on it will be destroyed)"
+    (( DRY_RUN )) || teardown   # a previous failed run may have left /mnt mounted / LUKS open
     run wipefs -af "$DISK"
     run sgdisk --zap-all "$DISK"
     local root_type=8304; (( ENCRYPT )) && root_type=8309
