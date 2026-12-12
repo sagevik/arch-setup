@@ -118,7 +118,7 @@ main() {
         if (( CHROOT )) && [[ -e $MARKERS/$s.done ]]; then log "step $s already done, skipping"; continue; fi
         info "Step: $s"
         "step_$s"
-        (( CHROOT && ! DRY_RUN )) && touch "$MARKERS/$s.done"
+        if (( CHROOT && ! DRY_RUN )); then touch "$MARKERS/$s.done"; fi
     done
     print_warnings
     info "setup.sh finished"

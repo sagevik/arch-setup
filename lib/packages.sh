@@ -14,7 +14,10 @@ collect_repo_packages() {
 
 collect_aur_packages() {   # collect_aur_packages critical|optional
     local f="$ARCH_SETUP_ROOT/config/packages/aur-$1.txt"
-    { read_list "$f"; [[ $1 == optional ]] && hw_aur_packages | tr ' ' '\n'; } | sed '/^$/d' | sort -u
+    {
+        read_list "$f"
+        if [[ $1 == optional ]]; then hw_aur_packages | tr ' ' '\n'; fi
+    } | sed '/^$/d' | sort -u
 }
 
 install_repo_packages() {
