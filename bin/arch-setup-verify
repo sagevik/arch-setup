@@ -61,7 +61,14 @@ fi
 systemctl is-enabled getty@tty1.service >/dev/null 2>&1 && ok "tty1 login prompt" || wrn "getty@tty1 not enabled"
 [[ -e /etc/systemd/system/getty@tty1.service.d/autologin.conf ]] && wrn "autologin is configured" || ok "no autologin (login with username + password)"
 
-if grep -qE 'VGA|3D' <<<"$(lspci -d 10de: 2>/dev/null)"; then
+# NVIDIA dGPU from sysfs vendor/class (cached attributes). Not lspci: reading
+# PCI config space resumes a runtime-suspended GPU, so the power state below
+# would always read "active".
+nv_pci=()
+for p in /sys/bus/pci/devices/*; do
+    [[ $(cat "$p/vendor" 2>/dev/null) == 0x10de && $(cat "$p/class" 2>/dev/null) == 0x03* ]] && nv_pci+=("$p")
+done
+if (( ${#nv_pci[@]} )); then
     sec "NVIDIA"
     if pacman -Qq nvidia-open-dkms >/dev/null 2>&1; then
         ok "nvidia-open-dkms $(pacman -Q nvidia-open-dkms | cut -d' ' -f2)"
@@ -78,13 +85,12 @@ if grep -qE 'VGA|3D' <<<"$(lspci -d 10de: 2>/dev/null)"; then
         [[ -d /sys/module/nvidia_drm ]] && ok "nvidia_drm loaded (modeset=$(cat /sys/module/nvidia_drm/parameters/modeset 2>/dev/null))" || bad "nvidia_drm not loaded"
         [[ -d /sys/module/nouveau ]] && bad "nouveau loaded" || ok "nouveau not loaded"
         grep -qw kms /etc/mkinitcpio.conf && wrn "kms hook still in mkinitcpio.conf (nouveau in initramfs)" || ok "no kms hook in initramfs"
+        for p in "${nv_pci[@]}"; do
+            ok "dGPU ${p##*/} power: control=$(cat "$p/power/control") state=$(cat "$p/power/runtime_status") (suspended for $(( $(cat "$p/power/runtime_suspended_time" 2>/dev/null || echo 0) / 1000 )) s since boot)"
+        done
         for p in /proc/driver/nvidia/gpus/*/power; do
             [[ -r $p ]] || continue
-            ok "dGPU $(awk -F': *' '/Runtime D3 status/ {print "runtime D3: " $2}' "$p")"
-        done
-        for p in /sys/bus/pci/devices/*; do
-            [[ $(cat "$p/vendor" 2>/dev/null) == 0x10de && $(cat "$p/class") == 0x03* ]] || continue
-            ok "dGPU ${p##*/} power: control=$(cat "$p/power/control") state=$(cat "$p/power/runtime_status")"
+            ok "dGPU $(awk -F': *' '/Runtime D3 status/ {d=$2} /^Video Memory:/ {v=$2} END {print "runtime D3: " d ", video memory: " v}' "$p")"
         done
     else
         wrn "NVIDIA GPU present but no nvidia-open-dkms (nouveau in use)"
