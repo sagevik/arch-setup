@@ -16,7 +16,7 @@ for m in common hw disk base packages system boot user; do
 done
 
 CHROOT=0 PLAN=0 ONLY='' HOST_ARG=''
-STEPS=(config packages groups files services boot dotfiles snapshots finish)
+STEPS=(config packages groups files services boot dotfiles yay snapshots finish)
 
 usage() {
     cat <<EOF
@@ -67,6 +67,7 @@ step_files()     { install_static_files; }
 step_services()  { enable_services; }
 step_boot()      { setup_boot; }
 step_dotfiles()  { user_base_dirs; setup_repos; user_xdg_dirs; }
+step_yay()       { install_yay; }
 step_snapshots() { setup_snapshots; }
 step_finish() {
     if (( CHROOT )); then

@@ -27,16 +27,17 @@ a typed confirmation it runs unattended. Reboot when it says Done.
 | Login | tty1 prompt (username + password) → Mango starts via `/etc/zsh/zlogin` |
 | Packages | all groups in `PACKAGE_GROUPS` (`config/packages/*.txt`): desktop, apps, dev (incl. go), audio production, virt, printing, ... + hardware (microcode, Intel media, TLP on laptops) |
 | Services | NetworkManager, bluetooth, ufw (+ libvirt and Syncthing LAN rules), avahi, CUPS, TLP (60/80 charge thresholds), libvirt, paccache, reflector |
-| User | XDG dirs (Desktop, Documents, Downloads, ...), `~/dots` stowed, `~/scripts` (its `bin/` on PATH via `/etc/profile.d/arch-setup-path.sh`), marks + mango-ctl cloned to `~/Develop` and installed to `~/.local/bin`, VM pool `~/temp/vm-images` |
+| User | XDG dirs (Desktop, Documents, Downloads, ...), `~/dots` stowed, `~/scripts` (its `bin/` on PATH via `/etc/profile.d/arch-setup-path.sh`), marks + mango-ctl cloned to `~/Develop` and installed to `~/.local/bin`, nvim config in `~/Develop/nvim` (linked to `~/.config/nvim`), wallpapers in `~/Pictures/wallpapers`, VM pool `~/temp/vm-images` |
+| AUR | yay, built from `aur.archlinux.org/yay.git` (no AUR packages yet) |
 
-Not yet included: NVIDIA driver (dGPU on nouveau), yay/AUR packages
-(`config/packages/later/`), nvim and zk-graph-view repos.
+Not yet included: NVIDIA driver (dGPU on nouveau), AUR packages
+(`config/packages/later/`), zk-graph-view.
 Root gets the same password as the user, so emergency shells work.
 
 ## Phases
 
 1. **install.sh (ISO)**: disk, `pacstrap`, fstab (without `subvolid=`), locale, user.
-2. **setup.sh (chroot)**: steps `config packages groups files services boot dotfiles snapshots finish`.
+2. **setup.sh (chroot)**: steps `config packages groups files services boot dotfiles yay snapshots finish`.
    On failure the target stays mounted and the log is copied to
    `/mnt/var/log/arch-setup/install-failed.log`. Resume with
    `arch-chroot /mnt /opt/arch-setup/setup.sh --chroot` (finished steps are skipped).
@@ -66,7 +67,7 @@ Root gets the same password as the user, so emergency shells work.
 | `config/settings.conf` | user, locale, ESP size, snapshot limit, GRUB timeout, package groups |
 | `config/hosts/<host>.conf` | console font, extra package lists (`default.conf` for unknown hosts) |
 | `config/packages/*.txt` | installed groups; `later/` holds the parked ones |
-| `config/repos.conf` | repos to clone/build (dots, scripts, marks, mango-ctl) |
+| `config/repos.conf` | repos to clone/build (dots, scripts, marks, mango-ctl, nvim, wallpapers) |
 | `config/stow-skip.txt` | dotfile packages never stowed |
 
 ## Helpers

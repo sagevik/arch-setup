@@ -28,3 +28,28 @@ install_repo_packages() {
     (( DRY_RUN )) && log "${avail[*]}"
     run pacman -Su --needed --noconfirm "${avail[@]}"
 }
+
+# yay, built from https://aur.archlinux.org/yay.git (no AUR packages yet).
+# Same steps as `git clone ... && cd yay && makepkg -si`, but split so no sudo is
+# needed inside the chroot: build deps are installed as root, makepkg runs as the
+# user (makepkg refuses root), and the built package is installed as root.
+install_yay() {
+    if pacman -Qq yay >/dev/null 2>&1; then log "yay already installed"; return 0; fi
+    info "Installing yay (AUR helper) from the AUR git repo"
+    run pacman -S --needed --noconfirm git base-devel go
+    local build="/home/$USERNAME/.cache/arch-setup/yay" pkgs=()
+    if ! as_user "rm -rf '$build' && mkdir -p '${build%/*}' &&
+                  git clone --depth 1 https://aur.archlinux.org/yay.git '$build' &&
+                  cd '$build' && GOTOOLCHAIN=auto makepkg --noconfirm --cleanbuild"; then
+        warn "yay build failed (log above). Manual: git clone https://aur.archlinux.org/yay.git && cd yay && makepkg -si"
+        return 0
+    fi
+    (( DRY_RUN )) && return 0
+    mapfile -t pkgs < <(find "$build" -maxdepth 1 -name 'yay-*.pkg.tar*' ! -name 'yay-debug-*' ! -name '*.sig')
+    if (( ${#pkgs[@]} != 1 )); then
+        warn "yay: expected one built package in $build, found ${#pkgs[@]}"
+        return 0
+    fi
+    run pacman -U --noconfirm "${pkgs[0]}"
+    as_user "rm -rf '$build'"
+}

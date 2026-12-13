@@ -49,6 +49,7 @@ for u in NetworkManager systemd-timesyncd bluetooth ufw avahi-daemon cups.socket
     systemctl cat "$u" >/dev/null 2>&1 || continue
     systemctl is-enabled "$u" >/dev/null 2>&1 && ok "enabled: $u" || wrn "not enabled: $u"
 done
+pacman -Qq yay >/dev/null 2>&1 && ok "yay installed (no AUR packages yet)" || wrn "yay not installed"
 asroot ufw status 2>/dev/null | grep -q 'Status: active' && ok "firewall active" || wrn "firewall not active"
 if [[ -r /sys/class/power_supply/BAT0/charge_control_end_threshold ]]; then
     s=$(cat /sys/class/power_supply/BAT0/charge_control_start_threshold 2>/dev/null || echo ?)
@@ -66,6 +67,9 @@ if (( ! SYSTEM )); then
     [[ -L ~/.config/mango || -L ~/.config/mango/config.conf ]] && ok "mango config stowed" || wrn "mango config in ~/.config is not a stow link"
     [[ -d ~/scripts/bin ]] && ok "scripts cloned in ~/scripts" || bad "no ~/scripts/bin"
     [[ ":$PATH:" == *":$HOME/scripts/bin:"* ]] && ok "scripts/bin in PATH" || bad "scripts/bin not in PATH (re-login)"
+    [[ -L ~/.config/nvim && -d ~/Develop/nvim/.git ]] && ok "nvim config: ~/.config/nvim -> ~/Develop/nvim" || bad "nvim config link missing"
+    [[ -d ~/Pictures/wallpapers ]] && ok "wallpapers in ~/Pictures/wallpapers" || bad "no ~/Pictures/wallpapers"
+    [[ -e ~/Pictures/wallpapers/.current ]] || wrn "wallpapers/.current missing (swaybg autostart uses it; set a wallpaper once)"
     for b in marks mango-ctl; do
         [[ -x ~/.local/bin/$b ]] && ok "$b installed in ~/.local/bin" || bad "$b missing (sources in ~/Develop/$b)"
     done
