@@ -1,0 +1,5 @@
+# Managed by arch-setup: stable, colon-free GPU paths for WLR_DRM_DEVICES.
+# /dev/dri/igpu = the boot GPU unless it is NVIDIA (the iGPU on hybrid laptops),
+# /dev/dri/dgpu = NVIDIA. In BIOS "discrete only" mode there is no igpu link.
+SUBSYSTEM=="drm", KERNEL=="card[0-9]|card[0-9][0-9]", ATTRS{boot_vga}=="1", ATTRS{vendor}!="0x10de", SYMLINK+="dri/igpu"
+SUBSYSTEM=="drm", KERNEL=="card[0-9]|card[0-9][0-9]", ATTRS{vendor}=="0x10de", SYMLINK+="dri/dgpu"

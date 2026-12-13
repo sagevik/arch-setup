@@ -4,8 +4,32 @@
 # once the user's zsh login files have run, so PATH and everything from
 # ~/.config/zsh/.zprofile is already exported.
 #
-# Base install: no GPU pinning (no NVIDIA driver yet; the dGPU uses nouveau).
+# Hybrid iGPU + NVIDIA laptops (/dev/dri/igpu, /dev/dri/dgpu from
+# /etc/udev/rules.d/61-arch-setup-gpu.rules):
+#   - Nothing connected to an NVIDIA output at login: Mango uses the iGPU only
+#     and NVIDIA's EGL vendor is hidden from the session, so the dGPU can power
+#     off. Run an app on it with `gpu-run <app>` (also `prime-run`).
+#   - A display on an NVIDIA-wired output at login (e.g. HDMI on some models):
+#     both GPUs go to Mango; the dGPU then stays awake while Mango runs.
+#     Plugging such a display in later needs a re-login.
+#   - WLR_DRM_DEVICES already set (e.g. in .zprofile): left alone.
 set -u
+
+igpu=/dev/dri/igpu dgpu=/dev/dri/dgpu
+if [[ -z ${WLR_DRM_DEVICES-} && -e $igpu && -e $dgpu \
+      && $(readlink -f "$igpu") != "$(readlink -f "$dgpu")" ]]; then
+    dcard=$(basename "$(readlink -f "$dgpu")")
+    if grep -qx connected /sys/class/drm/"$dcard"-*/status 2>/dev/null; then
+        export WLR_DRM_DEVICES="$igpu:$dgpu"
+    else
+        export WLR_DRM_DEVICES="$igpu"
+        mesa=(/usr/share/glvnd/egl_vendor.d/*mesa*.json)
+        if [[ -e ${mesa[0]} ]]; then
+            __EGL_VENDOR_LIBRARY_FILENAMES=$(IFS=:; echo "${mesa[*]}")
+            export __EGL_VENDOR_LIBRARY_FILENAMES
+        fi
+    fi
+fi
 
 export XDG_CURRENT_DESKTOP=mango XDG_SESSION_DESKTOP=mango XDG_SESSION_TYPE=wayland
 export SSH_AUTH_SOCK="${XDG_RUNTIME_DIR}/gcr/ssh"   # gcr-ssh-agent.socket (gnome-keyring)
@@ -27,7 +51,7 @@ fi
             grep -qx "$name" <<<"$before" && continue
             vars=(WAYLAND_DISPLAY)
             for v in XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE PATH SSH_AUTH_SOCK \
-                     QT_QPA_PLATFORMTHEME XCURSOR_SIZE; do
+                     QT_QPA_PLATFORMTHEME XCURSOR_SIZE __EGL_VENDOR_LIBRARY_FILENAMES; do
                 [[ -n ${!v-} ]] && vars+=("$v")
             done
             WAYLAND_DISPLAY=$name dbus-update-activation-environment --systemd "${vars[@]}"

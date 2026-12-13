@@ -10,13 +10,13 @@ set -Eeuo pipefail
 
 ARCH_SETUP_ROOT=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
 export ARCH_SETUP_ROOT
-for m in common hw disk base packages system boot user; do
+for m in common hw disk base packages nvidia system boot user; do
     # shellcheck source=/dev/null
     source "$ARCH_SETUP_ROOT/lib/$m.sh"
 done
 
 CHROOT=0 PLAN=0 ONLY='' HOST_ARG=''
-STEPS=(config packages groups files services boot dotfiles yay snapshots finish)
+STEPS=(config packages nvidia groups files services boot dotfiles yay snapshots finish)
 
 usage() {
     cat <<EOF
@@ -62,6 +62,7 @@ fi
 
 step_config()    { configure_pacman; configure_system; }
 step_packages()  { install_repo_packages; }
+step_nvidia()    { setup_nvidia; }
 step_groups()    { configure_user_account; }
 step_files()     { install_static_files; }
 step_services()  { enable_services; }
@@ -84,6 +85,9 @@ plan() {
     mapfile -t pkgs < <(collect_repo_packages)
     info "Official packages (${#pkgs[@]}) + grub-btrfs inotify-tools snap-pac"
     printf '%s\n' "${pkgs[*]}" | fold -s -w 100
+    if nvidia_wanted; then
+        info "NVIDIA driver${NVIDIA_GEN:+ ($NVIDIA_GEN)}"; nvidia_packages | tr '\n' ' '; echo
+    fi
     info "Repositories"
     local line; while IFS= read -r line; do log "$line"; done < <(repo_lines)
     if [[ -d /home/$USERNAME/dots ]]; then

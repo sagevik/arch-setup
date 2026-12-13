@@ -22,6 +22,8 @@ source "$ARCH_SETUP_ROOT/lib/hw.sh"
 source "$ARCH_SETUP_ROOT/lib/disk.sh"
 # shellcheck source=lib/base.sh
 source "$ARCH_SETUP_ROOT/lib/base.sh"
+# shellcheck source=lib/nvidia.sh
+source "$ARCH_SETUP_ROOT/lib/nvidia.sh"
 # shellcheck source=lib/user.sh
 source "$ARCH_SETUP_ROOT/lib/user.sh"
 

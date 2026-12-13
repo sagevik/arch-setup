@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# gpu-run: run a program on the NVIDIA dGPU (PRIME render offload).
+# mango-session hides NVIDIA's EGL vendor from the session so the dGPU can
+# sleep; this restores it for the one program. Also installed as `prime-run`.
+#   gpu-run blender
+# Vulkan apps that pick a device themselves and CUDA apps do not need this.
+
+nv=(/usr/share/glvnd/egl_vendor.d/*nvidia*.json)
+mesa=(/usr/share/glvnd/egl_vendor.d/*mesa*.json)
+if [[ ! -e ${nv[0]} ]]; then
+    echo "gpu-run: NVIDIA driver not installed" >&2
+    exec "$@"
+fi
+
+export __NV_PRIME_RENDER_OFFLOAD=1
+export __VK_LAYER_NV_optimus=NVIDIA_only
+export __GLX_VENDOR_LIBRARY_NAME=nvidia
+__EGL_VENDOR_LIBRARY_FILENAMES=$(IFS=:; echo "${nv[*]}${mesa[0]:+:${mesa[*]}}")
+export __EGL_VENDOR_LIBRARY_FILENAMES
+exec "$@"

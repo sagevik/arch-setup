@@ -28,16 +28,17 @@ a typed confirmation it runs unattended. Reboot when it says Done.
 | Packages | all groups in `PACKAGE_GROUPS` (`config/packages/*.txt`): desktop, apps, dev (incl. go), audio production, virt, printing, ... + hardware (microcode, Intel media, TLP on laptops) |
 | Services | NetworkManager, bluetooth, ufw (+ libvirt and Syncthing LAN rules), avahi, CUPS, TLP (60/80 charge thresholds), libvirt, paccache, reflector |
 | User | XDG dirs (Desktop, Documents, Downloads, ...), `~/dots` stowed, Rust stable toolchain (`rustup default stable`), zsh plugins via `~/.config/zsh/install_zsh_plugins`, `~/scripts` (its `bin/` on PATH via `/etc/profile.d/arch-setup-path.sh`), marks + mango-ctl cloned to `~/Develop` and installed to `~/.local/bin`, drift built from `~/Develop/github/drift` into `~/.cargo/bin`, nvim config in `~/Develop/nvim` (linked to `~/.config/nvim`), wallpapers in `~/Pictures/wallpapers` (a random one copied to `.current` for the first boot), VM pool `~/temp/vm-images` |
+| NVIDIA | Turing+ only: `nvidia-open-dkms nvidia-utils opencl-nvidia libva-nvidia-driver` + headers for each kernel; DKMS build checked per kernel (logs to `/var/log/arch-setup/nvidia-dkms-*` on failure); kms hook dropped, iGPU driver in `MODULES`; runtime D3 udev rule (+ `NVreg_DynamicPowerManagement=0x02` on Turing). Mango runs on the iGPU; both GPUs only when a display is on an NVIDIA output at login. `gpu-run`/`prime-run <app>` for offload. No lib32 (no multilib) |
 | AUR | yay, built from `aur.archlinux.org/yay.git` (no AUR packages yet) |
 
-Not yet included: NVIDIA driver (dGPU on nouveau), AUR packages
+Not yet included: AUR packages
 (`config/packages/later/`), zk-graph-view.
 Root gets the same password as the user, so emergency shells work.
 
 ## Phases
 
 1. **install.sh (ISO)**: disk, `pacstrap`, fstab (without `subvolid=`), locale, user.
-2. **setup.sh (chroot)**: steps `config packages groups files services boot dotfiles yay snapshots finish`.
+2. **setup.sh (chroot)**: steps `config packages nvidia groups files services boot dotfiles yay snapshots finish`.
    On failure the target stays mounted and the log is copied to
    `/mnt/var/log/arch-setup/install-failed.log`. Resume with
    `arch-chroot /mnt /opt/arch-setup/setup.sh --chroot` (finished steps are skipped).

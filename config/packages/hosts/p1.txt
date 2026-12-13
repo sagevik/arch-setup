@@ -1,2 +1,2 @@
-# Work machine extras. opencl-nvidia comes back with the NVIDIA driver; CUDA stack TBD.
+# Work machine extras. NVIDIA driver + opencl-nvidia come from the nvidia step; CUDA stack TBD.
 globalprotect-openconnect

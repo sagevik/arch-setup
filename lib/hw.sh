@@ -8,7 +8,7 @@ detect_hw() {
     elif grep -q AuthenticAMD /proc/cpuinfo; then CPU_VENDOR=amd UCODE_PKG=amd-ucode
     fi
 
-    IGPU_VENDOR=none IGPU_DRIVER='' AMD_GPU=0 NVIDIA=0 NVIDIA_PCI='' NVIDIA_FAMILY='' VIRT_GPU=0
+    IGPU_VENDOR=none IGPU_DRIVER='' AMD_GPU=0 NVIDIA=0 NVIDIA_PCI='' NVIDIA_FAMILY='' NVIDIA_GEN='' VIRT_GPU=0
     local dev class vendor boot drv
     for dev in /sys/bus/pci/devices/*; do
         class=$(<"$dev/class")
@@ -35,6 +35,7 @@ detect_hw() {
         name=$(lspci -s "$NVIDIA_PCI" 2>/dev/null || true)
         if [[ $name =~ (TU|GA|GH|AD|GB)[0-9]{2,3} ]]; then
             NVIDIA_FAMILY=open
+            [[ ${BASH_REMATCH[1]} == TU ]] && NVIDIA_GEN=turing
         elif [[ $name =~ (GP|GM|GV)[0-9]{2,3} ]]; then
             NVIDIA_FAMILY=legacy580
         elif [[ $name =~ (GK|GF)[0-9]{2,3} ]]; then
@@ -64,6 +65,7 @@ AMD_GPU=$AMD_GPU
 NVIDIA=$NVIDIA
 NVIDIA_PCI=$NVIDIA_PCI
 NVIDIA_FAMILY=$NVIDIA_FAMILY
+NVIDIA_GEN=$NVIDIA_GEN
 VIRT_GPU=$VIRT_GPU
 IS_LAPTOP=$IS_LAPTOP
 HAS_BATTERY=$HAS_BATTERY
@@ -74,12 +76,12 @@ EOF
 print_hw() {
     log "CPU: $CPU_VENDOR (${UCODE_PKG:-no microcode})"
     log "iGPU: $IGPU_VENDOR (${IGPU_DRIVER:-none})  AMD GPU: $AMD_GPU  virtual GPU: $VIRT_GPU"
-    log "NVIDIA: $NVIDIA ${NVIDIA_FAMILY:+($NVIDIA_FAMILY, $NVIDIA_PCI)}"
+    log "NVIDIA: $NVIDIA ${NVIDIA_FAMILY:+($NVIDIA_FAMILY${NVIDIA_GEN:+/$NVIDIA_GEN}, $NVIDIA_PCI)}"
     log "Laptop: $IS_LAPTOP  Battery: $HAS_BATTERY  Model: ${PRODUCT:-?}"
 }
 
-# Official-repo packages implied by the hardware. No NVIDIA driver yet (the dGPU
-# uses nouveau until the DKMS build problem is sorted out).
+# Official-repo packages implied by the hardware. The NVIDIA driver is installed
+# separately by the nvidia step (lib/nvidia.sh).
 hw_packages() {
     [[ -n $UCODE_PKG ]] && echo "$UCODE_PKG"
     echo mesa vulkan-icd-loader vulkan-tools mesa-utils sof-firmware fwupd

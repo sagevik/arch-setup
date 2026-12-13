@@ -12,6 +12,8 @@ install_static_files() {
     for b in arch-setup-verify arch-setup-rollback arch-setup-cleanup-old-root arch-setup-printer; do
         run ln -sf "$ARCH_SETUP_ROOT/bin/$b" "/usr/local/bin/$b"
     done
+    # gpu-run is also available as prime-run (unless nvidia-prime provides it).
+    [[ -e /usr/bin/prime-run ]] || run ln -sf /usr/local/bin/gpu-run /usr/local/bin/prime-run
     # Scripts and the quickshell bar call powerprofilesctl; tlp-pd provides tlpctl.
     if have tlpctl && ! pacman -Qqo /usr/bin/powerprofilesctl >/dev/null 2>&1; then
         run ln -sf /usr/bin/tlpctl /usr/local/bin/powerprofilesctl

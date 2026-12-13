@@ -2,21 +2,28 @@
 # Base system (runs on the ISO against $MNT): pacstrap, fstab, locale, user,
 # reinstall carry-over and Wi-Fi import.
 
-mkinitcpio_hooks() {   # mkinitcpio_hooks [overlay=0|1]
+mkinitcpio_hooks() {   # mkinitcpio_hooks [overlay=0|1] [nvidia=0|1]
     # Arch default hooks (busybox initramfs). keyboard before autodetect so
-    # external/docked keyboards work in the early shell.
-    local hooks="base udev keyboard autodetect microcode modconf kms keymap consolefont block filesystems fsck"
+    # external/docked keyboards work in the early shell. With the NVIDIA driver
+    # the kms hook is dropped (it would put nouveau in the initramfs).
+    local kms=" kms"; if (( ${2:-0} )); then kms=''; fi
+    local hooks="base udev keyboard autodetect microcode modconf$kms keymap consolefont block filesystems fsck"
     if (( ${1:-0} )); then hooks+=" grub-btrfs-overlayfs"; fi   # writable boots of read-only snapshots
     echo "$hooks"
 }
 
 write_mkinitcpio_conf() {   # write_mkinitcpio_conf ROOTPREFIX [overlay]
+    # NVIDIA driver installed: no kms hook, so early KMS for the iGPU (which
+    # drives the panel) comes from MODULES instead. nvidia stays out of the
+    # initramfs; it loads from the root filesystem.
+    local nv=0 modules=''
+    if nvidia_installed "$1"; then nv=1; modules=${IGPU_DRIVER-}; fi
     put "$1/etc/mkinitcpio.conf" 644 <<EOF
 # Managed by arch-setup.
-MODULES=()
+MODULES=($modules)
 BINARIES=()
 FILES=()
-HOOKS=($(mkinitcpio_hooks "${2:-0}"))
+HOOKS=($(mkinitcpio_hooks "${2:-0}" "$nv"))
 EOF
 }
 
