@@ -69,7 +69,7 @@ if (( ! SYSTEM )); then
     [[ ":$PATH:" == *":$HOME/scripts/bin:"* ]] && ok "scripts/bin in PATH" || bad "scripts/bin not in PATH (re-login)"
     [[ -L ~/.config/nvim && -d ~/Develop/nvim/.git ]] && ok "nvim config: ~/.config/nvim -> ~/Develop/nvim" || bad "nvim config link missing"
     [[ -d ~/Pictures/wallpapers ]] && ok "wallpapers in ~/Pictures/wallpapers" || bad "no ~/Pictures/wallpapers"
-    [[ -e ~/Pictures/wallpapers/.current ]] || wrn "wallpapers/.current missing (swaybg autostart uses it; set a wallpaper once)"
+    [[ -e ~/Pictures/wallpapers/.current ]] || wrn "wallpapers/.current missing (swaybg autostart uses it)"
     for b in marks mango-ctl; do
         [[ -x ~/.local/bin/$b ]] && ok "$b installed in ~/.local/bin" || bad "$b missing (sources in ~/Develop/$b)"
     done

@@ -27,7 +27,7 @@ a typed confirmation it runs unattended. Reboot when it says Done.
 | Login | tty1 prompt (username + password) → Mango starts via `/etc/zsh/zlogin` |
 | Packages | all groups in `PACKAGE_GROUPS` (`config/packages/*.txt`): desktop, apps, dev (incl. go), audio production, virt, printing, ... + hardware (microcode, Intel media, TLP on laptops) |
 | Services | NetworkManager, bluetooth, ufw (+ libvirt and Syncthing LAN rules), avahi, CUPS, TLP (60/80 charge thresholds), libvirt, paccache, reflector |
-| User | XDG dirs (Desktop, Documents, Downloads, ...), `~/dots` stowed, `~/scripts` (its `bin/` on PATH via `/etc/profile.d/arch-setup-path.sh`), marks + mango-ctl cloned to `~/Develop` and installed to `~/.local/bin`, nvim config in `~/Develop/nvim` (linked to `~/.config/nvim`), wallpapers in `~/Pictures/wallpapers`, VM pool `~/temp/vm-images` |
+| User | XDG dirs (Desktop, Documents, Downloads, ...), `~/dots` stowed, zsh plugins via `~/.config/zsh/install_zsh_plugins`, `~/scripts` (its `bin/` on PATH via `/etc/profile.d/arch-setup-path.sh`), marks + mango-ctl cloned to `~/Develop` and installed to `~/.local/bin`, nvim config in `~/Develop/nvim` (linked to `~/.config/nvim`), wallpapers in `~/Pictures/wallpapers` (a random one copied to `.current` for the first boot), VM pool `~/temp/vm-images` |
 | AUR | yay, built from `aur.archlinux.org/yay.git` (no AUR packages yet) |
 
 Not yet included: NVIDIA driver (dGPU on nouveau), AUR packages

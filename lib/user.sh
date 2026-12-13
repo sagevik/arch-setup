@@ -29,6 +29,37 @@ user_xdg_dirs() {
         || warn "creating XDG user directories failed"
 }
 
+# zsh plugins: run the dotfiles' own installer (~/.config/zsh/install_zsh_plugins*),
+# which clones the plugins into ~/.config/zsh/plugins. Runs after stow.
+user_zsh_plugins() {
+    local zdir="/home/$USERNAME/.config/zsh" script
+    script=$(find -L "$zdir" -maxdepth 1 -type f -name 'install_zsh_plugins*' 2>/dev/null | head -n1)
+    if [[ -z $script ]]; then warn "no install_zsh_plugins script in ~/.config/zsh, skipping zsh plugins"; return 0; fi
+    info "zsh plugins (${script##*/})"
+    # Executable: run directly. Otherwise use its shebang interpreter, else zsh.
+    local runner=''
+    if [[ ! -x $script ]]; then
+        runner=$(sed -n '1s/^#![[:space:]]*//p' "$script"); runner=${runner:-zsh}
+    fi
+    as_user "cd '$zdir' && ZDOTDIR='$zdir' XDG_CONFIG_HOME=\$HOME/.config ${runner:+$runner }'$script'" \
+        || warn "install_zsh_plugins failed"
+}
+
+# First-boot wallpaper: copy a random image to ~/Pictures/wallpapers/.current
+# (what the wallpaper script does after a fuzzel pick; swaybg autostart loads it).
+user_wallpaper() {
+    local dir="/home/$USERNAME/Pictures/wallpapers"
+    [[ -d $dir ]] || { warn "no $dir, skipping wallpaper"; return 0; }
+    [[ -e $dir/.current ]] && return 0
+    as_user "
+        pick=\$(find '$dir' -path '$dir/.git' -prune -o -type f \\( -iname '*.jpg' -o -iname '*.jpeg' \
+                 -o -iname '*.png' -o -iname '*.webp' \\) -print | shuf -n 1)
+        [ -n \"\$pick\" ] || exit 1
+        cp \"\$pick\" '$dir/.current'
+        [ -d '$dir/.git' ] && { grep -qx '.current' '$dir/.git/info/exclude' 2>/dev/null || echo .current >> '$dir/.git/info/exclude'; }
+        echo \"wallpaper: \${pick#$dir/}\"" || warn "no image found in $dir for .current"
+}
+
 # repos.conf line: name | url | dest (relative to ~) | action
 #   action: stow | link:<path relative to ~> | make | cargo | clone
 repo_lines() { sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$ARCH_SETUP_ROOT/config/repos.conf"; }
@@ -68,7 +99,7 @@ sync_repo() {   # sync_repo NAME URL DEST [private]
         log "existing ~/$dest moved to ~/$dest-backup-$ts"
     fi
     if [[ -d $home/$dest/.git ]]; then
-        if [[ -n $(as_user "git -C '$home/$dest' status --porcelain" 2>/dev/null) ]]; then
+        if [[ -n $(as_user "git -C '$home/$dest' status --porcelain --untracked-files=no" 2>/dev/null) ]]; then
             warn "$name: local changes in ~/$dest, not updating"
         else
             as_user "git -C '$home/$dest' pull --ff-only" || warn "$name: pull failed"
