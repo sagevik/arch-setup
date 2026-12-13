@@ -8,6 +8,10 @@
 nvidia_packages() {
     local k
     for k in "${KERNELS[@]}"; do echo "$k-headers"; done   # DKMS builds against these
+    # pahole: Arch kernels have BTF for modules; without it the final module
+    # link step fails ("FAILED: load BTF from nvidia.ko.BTF.1"), and dkms
+    # does not pull it in.
+    echo pahole
     printf '%s\n' dkms nvidia-open-dkms nvidia-utils opencl-nvidia libva-nvidia-driver
 }
 
