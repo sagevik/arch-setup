@@ -70,6 +70,11 @@ if (( ! SYSTEM )); then
     [[ -L ~/.config/nvim && -d ~/Develop/nvim/.git ]] && ok "nvim config: ~/.config/nvim -> ~/Develop/nvim" || bad "nvim config link missing"
     [[ -d ~/Pictures/wallpapers ]] && ok "wallpapers in ~/Pictures/wallpapers" || bad "no ~/Pictures/wallpapers"
     [[ -e ~/Pictures/wallpapers/.current ]] || wrn "wallpapers/.current missing (swaybg autostart uses it)"
+    if command -v rustup >/dev/null 2>&1; then
+        rustup default 2>/dev/null | grep -q '^stable' && ok "rust: default toolchain stable" || bad "rust: no stable default (rustup default stable)"
+    fi
+    [[ -x ~/.cargo/bin/drift ]] && ok "drift installed in ~/.cargo/bin" || bad "drift missing (cd ~/Develop/github/drift && cargo install --locked --path .)"
+    command -v yt-dlp >/dev/null && command -v mpv >/dev/null && ok "mpv + yt-dlp present (drift)" || bad "mpv or yt-dlp missing (drift needs both)"
     for b in marks mango-ctl; do
         [[ -x ~/.local/bin/$b ]] && ok "$b installed in ~/.local/bin" || bad "$b missing (sources in ~/Develop/$b)"
     done

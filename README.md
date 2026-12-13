@@ -3,7 +3,7 @@
 From an empty machine booted from the Arch ISO to the Mango setup: all packages
 from the official repos (no AUR yet), btrfs snapshots before every update
 (bootable from the GRUB menu), dotfiles stowed, `~/scripts` on PATH, and the own
-Go tools (marks, mango-ctl) built from `~/Develop`.
+Go tools (marks, mango-ctl) built from `~/Develop`, drift (Rust) from `~/Develop/github/drift`.
 
 ```sh
 iwctl                                   # station wlan0 connect <SSID>  (or plug in Ethernet)
@@ -27,7 +27,7 @@ a typed confirmation it runs unattended. Reboot when it says Done.
 | Login | tty1 prompt (username + password) → Mango starts via `/etc/zsh/zlogin` |
 | Packages | all groups in `PACKAGE_GROUPS` (`config/packages/*.txt`): desktop, apps, dev (incl. go), audio production, virt, printing, ... + hardware (microcode, Intel media, TLP on laptops) |
 | Services | NetworkManager, bluetooth, ufw (+ libvirt and Syncthing LAN rules), avahi, CUPS, TLP (60/80 charge thresholds), libvirt, paccache, reflector |
-| User | XDG dirs (Desktop, Documents, Downloads, ...), `~/dots` stowed, zsh plugins via `~/.config/zsh/install_zsh_plugins`, `~/scripts` (its `bin/` on PATH via `/etc/profile.d/arch-setup-path.sh`), marks + mango-ctl cloned to `~/Develop` and installed to `~/.local/bin`, nvim config in `~/Develop/nvim` (linked to `~/.config/nvim`), wallpapers in `~/Pictures/wallpapers` (a random one copied to `.current` for the first boot), VM pool `~/temp/vm-images` |
+| User | XDG dirs (Desktop, Documents, Downloads, ...), `~/dots` stowed, Rust stable toolchain (`rustup default stable`), zsh plugins via `~/.config/zsh/install_zsh_plugins`, `~/scripts` (its `bin/` on PATH via `/etc/profile.d/arch-setup-path.sh`), marks + mango-ctl cloned to `~/Develop` and installed to `~/.local/bin`, drift built from `~/Develop/github/drift` into `~/.cargo/bin`, nvim config in `~/Develop/nvim` (linked to `~/.config/nvim`), wallpapers in `~/Pictures/wallpapers` (a random one copied to `.current` for the first boot), VM pool `~/temp/vm-images` |
 | AUR | yay, built from `aur.archlinux.org/yay.git` (no AUR packages yet) |
 
 Not yet included: NVIDIA driver (dGPU on nouveau), AUR packages
@@ -67,7 +67,7 @@ Root gets the same password as the user, so emergency shells work.
 | `config/settings.conf` | user, locale, ESP size, snapshot limit, GRUB timeout, package groups |
 | `config/hosts/<host>.conf` | console font, extra package lists (`default.conf` for unknown hosts) |
 | `config/packages/*.txt` | installed groups; `later/` holds the parked ones |
-| `config/repos.conf` | repos to clone/build (dots, scripts, marks, mango-ctl, nvim, wallpapers) |
+| `config/repos.conf` | repos to clone/build (dots, scripts, marks, mango-ctl, nvim, wallpapers, drift) |
 | `config/stow-skip.txt` | dotfile packages never stowed |
 
 ## Helpers

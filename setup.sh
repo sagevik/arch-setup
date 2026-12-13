@@ -66,7 +66,7 @@ step_groups()    { configure_user_account; }
 step_files()     { install_static_files; }
 step_services()  { enable_services; }
 step_boot()      { setup_boot; }
-step_dotfiles()  { user_base_dirs; setup_repos; user_zsh_plugins; user_xdg_dirs; user_wallpaper; }
+step_dotfiles()  { user_base_dirs; user_rust; setup_repos; user_zsh_plugins; user_xdg_dirs; user_wallpaper; }
 step_yay()       { install_yay; }
 step_snapshots() { setup_snapshots; }
 step_finish() {

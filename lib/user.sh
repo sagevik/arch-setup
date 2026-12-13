@@ -29,6 +29,14 @@ user_xdg_dirs() {
         || warn "creating XDG user directories failed"
 }
 
+# Rust: rustup ships without a toolchain; pick stable so cargo/rustc work
+# (also needed by repos with the cargo action). Toolchain lands in ~/.rustup.
+user_rust() {
+    command -v rustup >/dev/null 2>&1 || { warn "rustup not installed, skipping Rust toolchain"; return 0; }
+    info "rust: rustup default stable"
+    as_user "rustup default stable" || warn "rustup default stable failed (run it manually)"
+}
+
 # zsh plugins: run the dotfiles' own installer (~/.config/zsh/install_zsh_plugins*),
 # which clones the plugins into ~/.config/zsh/plugins. Runs after stow.
 user_zsh_plugins() {
@@ -79,8 +87,8 @@ auth_url() {   # auth_url URL TOKEN -> https://<owner>:<token>@host/owner/repo.g
     printf 'https://%s:%s@%s' "$owner" "$2" "$rest"
 }
 
-sync_repo() {   # sync_repo NAME URL DEST [private]
-    local name=$1 url=$2 dest=$3 private=${4:-} home="/home/$USERNAME" ts clone_url=$2
+sync_repo() {   # sync_repo NAME URL DEST [private] [flags]
+    local name=$1 url=$2 dest=$3 private=${4:-} flags=${5:-} home="/home/$USERNAME" ts clone_url=$2
     ts=$(date +%Y%m%d-%H%M%S)
     if [[ -n $private ]]; then
         if [[ -d $home/$dest/.git ]]; then
@@ -111,9 +119,12 @@ sync_repo() {   # sync_repo NAME URL DEST [private]
         fi
         as_user "mkdir -p '$(dirname "$home/$dest")' && git clone --quiet '$clone_url' '$home/$dest'" \
             || return 1
-        # Never keep a token in .git/config; fetch over HTTPS, push over SSH.
-        as_user "git -C '$home/$dest' remote set-url origin '$url' &&
-                 git -C '$home/$dest' remote set-url --push origin '$(push_url "$url")'" || true
+        # Never keep a token in .git/config; fetch over HTTPS, push over SSH
+        # (not for third-party "upstream" repos: those keep HTTPS for both).
+        if [[ $flags != *upstream* ]]; then
+            as_user "git -C '$home/$dest' remote set-url origin '$url' &&
+                     git -C '$home/$dest' remote set-url --push origin '$(push_url "$url")'" || true
+        fi
     fi
 }
 
@@ -127,7 +138,9 @@ build_repo() {   # build_repo NAME DEST ACTION
             if [[ -f $dest/pyproject.toml ]]; then
                 as_user "cd '$dest' && uv tool install --force ." || warn "$name: uv tool install failed"
             else
-                as_user "cd '$dest' && cargo install --locked --path . --root \$HOME/.local" \
+                # cargo's default root: binaries land in ~/.cargo/bin.
+                local locked=''; [[ -f $dest/Cargo.lock ]] && locked='--locked'
+                as_user "cd '$dest' && cargo install ${locked:+$locked }--path ." \
                     || warn "$name: cargo install failed"
             fi ;;
         link:*)
@@ -152,7 +165,8 @@ setup_repos() {
         [[ -n $url ]] || { warn "$name: no URL in config/repos.conf, skipped"; continue; }
         log "$name -> ~/$dest ($action${flags:+, $flags})"
         if (( DRY_RUN )); then continue; fi
-        if ! sync_repo "$name" "$url" "$dest" "${flags/private/1}"; then
+        local priv=''; [[ $flags == *private* ]] && priv=1
+        if ! sync_repo "$name" "$url" "$dest" "$priv" "$flags"; then
             [[ $flags == *private* && -z ${GIT_TOKEN-} ]] || warn "$name: clone failed"
             continue
         fi
