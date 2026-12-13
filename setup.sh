@@ -3,7 +3,7 @@
 #   - Run by install.sh inside arch-chroot (--chroot).
 #   - Can be re-run on the installed system to re-apply the configuration:
 #       sudo /opt/arch-setup/setup.sh            # all steps
-#       sudo /opt/arch-setup/setup.sh --only dotfiles
+#       sudo /opt/arch-setup/setup.sh --only dotfiles   # repos, builds, stow, XDG dirs
 # Every step is idempotent. In --chroot mode finished steps are recorded and
 # skipped when resuming after a failure.
 set -Eeuo pipefail
@@ -66,7 +66,7 @@ step_groups()    { configure_user_account; }
 step_files()     { install_static_files; }
 step_services()  { enable_services; }
 step_boot()      { setup_boot; }
-step_dotfiles()  { setup_repos; }
+step_dotfiles()  { user_base_dirs; setup_repos; user_xdg_dirs; }
 step_snapshots() { setup_snapshots; }
 step_finish() {
     if (( CHROOT )); then

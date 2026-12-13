@@ -1,9 +1,9 @@
 # arch-setup
 
-From an empty machine booted from the Arch ISO to a working **base install with
-Mango**: official repos only, btrfs snapshots before every update (bootable from
-the GRUB menu), dotfiles cloned and stowed. Extras get added back step by step
-from `config/packages/later/`.
+From an empty machine booted from the Arch ISO to the Mango setup: all packages
+from the official repos (no AUR yet), btrfs snapshots before every update
+(bootable from the GRUB menu), dotfiles stowed, `~/scripts` on PATH, and the own
+Go tools (marks, mango-ctl) built from `~/Develop`.
 
 ```sh
 iwctl                                   # station wlan0 connect <SSID>  (or plug in Ethernet)
@@ -25,12 +25,12 @@ a typed confirmation it runs unattended. Reboot when it says Done.
 | Snapshots | snapper + snap-pac: pre/post pair around every pacman run, max 10. Kernels are inside `@`, so every snapshot boots its own kernel |
 | Kernels | linux + linux-zen, default (busybox) initramfs + overlayfs hook for snapshot boots |
 | Login | tty1 prompt (username + password) → Mango starts via `/etc/zsh/zlogin` |
-| Packages | `base`, `desktop` (mangowm, polkit, polkit-gnome, foot, fuzzel, portals, Xwayland, fonts), `audio` (PipeWire) |
-| User | `~/dots` cloned and stowed (`<pkg>_<host>` variants for host-specific packages) |
+| Packages | all groups in `PACKAGE_GROUPS` (`config/packages/*.txt`): desktop, apps, dev (incl. go), audio production, virt, printing, ... + hardware (microcode, Intel media, TLP on laptops) |
+| Services | NetworkManager, bluetooth, ufw (+ libvirt and Syncthing LAN rules), avahi, CUPS, TLP (60/80 charge thresholds), libvirt, paccache, reflector |
+| User | XDG dirs (Desktop, Documents, Downloads, ...), `~/dots` stowed, `~/scripts` (its `bin/` on PATH via `/etc/profile.d/arch-setup-path.sh`), marks + mango-ctl cloned to `~/Develop` and installed to `~/.local/bin`, VM pool `~/temp/vm-images` |
 
-Not in the base install (parked in `config/packages/later/`): NVIDIA driver,
-AUR/yay, apps, dev tools, quickshell/kanshi/hypridle and the other autostart
-programs from the Mango config (those autostart lines simply fail until they're added).
+Not yet included: NVIDIA driver (dGPU on nouveau), yay/AUR packages
+(`config/packages/later/`), nvim and zk-graph-view repos.
 Root gets the same password as the user, so emergency shells work.
 
 ## Phases
@@ -40,7 +40,7 @@ Root gets the same password as the user, so emergency shells work.
    On failure the target stays mounted and the log is copied to
    `/mnt/var/log/arch-setup/install-failed.log`. Resume with
    `arch-chroot /mnt /opt/arch-setup/setup.sh --chroot` (finished steps are skipped).
-3. **firstboot.sh (one-shot service)**: baseline snapshot, report in `/var/log/arch-setup/firstboot.log`.
+3. **firstboot.sh (one-shot service)**: firewall, libvirt pool, baseline snapshot, report in `/var/log/arch-setup/firstboot.log`.
 
 `setup.sh` also re-applies the config on an installed system:
 `sudo /opt/arch-setup/setup.sh` or `sudo /opt/arch-setup/setup.sh --only dotfiles`.
@@ -66,10 +66,11 @@ Root gets the same password as the user, so emergency shells work.
 | `config/settings.conf` | user, locale, ESP size, snapshot limit, GRUB timeout, package groups |
 | `config/hosts/<host>.conf` | console font, extra package lists (`default.conf` for unknown hosts) |
 | `config/packages/*.txt` | installed groups; `later/` holds the parked ones |
-| `config/repos.conf` | repos to clone (only `dots` is active) |
+| `config/repos.conf` | repos to clone/build (dots, scripts, marks, mango-ctl) |
 | `config/stow-skip.txt` | dotfile packages never stowed |
 
 ## Helpers
 
-`arch-setup-verify` (report), `arch-setup-rollback`, `arch-setup-cleanup-old-root`;
+`arch-setup-verify` (report), `arch-setup-rollback`, `arch-setup-cleanup-old-root`,
+`arch-setup-printer` (adds the network printer);
 `extras/archupdate`, `extras/snapshots` (fuzzel menu); `tools/test-vm.sh <iso>` (QEMU test VM).

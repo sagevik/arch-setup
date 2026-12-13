@@ -2,6 +2,33 @@
 # User-level setup: own repos (clone/build) and dotfiles (stow).
 # Everything runs as $USERNAME via as_user.
 
+# Base directories, before cloning (~/Develop holds the Go sources).
+user_base_dirs() {
+    as_user 'mkdir -p "$HOME/Develop" "$HOME/.local/bin" "$HOME/temp"'
+    local vm="/home/$USERNAME/$VM_IMAGES_DIR"
+    if [[ ! -d $vm ]]; then
+        as_user "mkdir -p '$vm'"
+        run chattr +C "$vm"   # NOCOW for VM disk images; only takes effect while empty
+    fi
+}
+
+# XDG user directories (Desktop, Documents, Downloads, ...). Runs after stow, so
+# paths from a stowed ~/.config/user-dirs.dirs are honoured.
+user_xdg_dirs() {
+    info "XDG user directories"
+    as_user '
+        if [ -f "$HOME/.config/user-dirs.dirs" ]; then
+            . "$HOME/.config/user-dirs.dirs"
+            for d in "$XDG_DESKTOP_DIR" "$XDG_DOCUMENTS_DIR" "$XDG_DOWNLOAD_DIR" "$XDG_MUSIC_DIR" \
+                     "$XDG_PICTURES_DIR" "$XDG_VIDEOS_DIR" "$XDG_TEMPLATES_DIR" "$XDG_PUBLICSHARE_DIR"; do
+                [ -n "$d" ] && [ "$d" != "$HOME" ] && mkdir -p "$d"
+            done
+        fi
+        if command -v xdg-user-dirs-update >/dev/null; then xdg-user-dirs-update; fi
+        ls -d "$HOME"/*/ 2>/dev/null | xargs -n1 basename | tr "\n" " "; echo' \
+        || warn "creating XDG user directories failed"
+}
+
 # repos.conf line: name | url | dest (relative to ~) | action
 #   action: stow | link:<path relative to ~> | make | cargo | clone
 repo_lines() { sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$ARCH_SETUP_ROOT/config/repos.conf"; }
@@ -63,7 +90,7 @@ build_repo() {   # build_repo NAME DEST ACTION
     local name=$1 dest="/home/$USERNAME/$2" action=$3
     case $action in
         make)
-            as_user "cd '$dest' && make install INSTALL_DIR=\$HOME/.local/bin BINDIR=\$HOME/.local/bin DESTDIR=" \
+            as_user "cd '$dest' && GOTOOLCHAIN=auto make install INSTALL_DIR=\$HOME/.local/bin BINDIR=\$HOME/.local/bin DESTDIR=" \
                 || warn "$name: build failed" ;;
         cargo)
             if [[ -f $dest/pyproject.toml ]]; then

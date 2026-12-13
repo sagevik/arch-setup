@@ -44,9 +44,17 @@ done
 sec "System"
 failed=$(systemctl --failed --no-legend --plain | awk '{print $1}' | tr '\n' ' ')
 [[ -z $failed ]] && ok "no failed system units" || bad "failed units: $failed"
-for u in NetworkManager systemd-timesyncd; do
+for u in NetworkManager systemd-timesyncd bluetooth ufw avahi-daemon cups.socket tlp \
+         paccache.timer reflector.timer virtqemud.socket; do
+    systemctl cat "$u" >/dev/null 2>&1 || continue
     systemctl is-enabled "$u" >/dev/null 2>&1 && ok "enabled: $u" || wrn "not enabled: $u"
 done
+asroot ufw status 2>/dev/null | grep -q 'Status: active' && ok "firewall active" || wrn "firewall not active"
+if [[ -r /sys/class/power_supply/BAT0/charge_control_end_threshold ]]; then
+    s=$(cat /sys/class/power_supply/BAT0/charge_control_start_threshold 2>/dev/null || echo ?)
+    e=$(cat /sys/class/power_supply/BAT0/charge_control_end_threshold)
+    [[ $s == "$CHARGE_START" && $e == "$CHARGE_STOP" ]] && ok "charge thresholds $s/$e" || wrn "charge thresholds $s/$e (expected $CHARGE_START/$CHARGE_STOP)"
+fi
 systemctl is-enabled getty@tty1.service >/dev/null 2>&1 && ok "tty1 login prompt" || wrn "getty@tty1 not enabled"
 [[ -e /etc/systemd/system/getty@tty1.service.d/autologin.conf ]] && wrn "autologin is configured" || ok "no autologin (login with username + password)"
 
@@ -56,6 +64,16 @@ if (( ! SYSTEM )); then
     systemctl --user is-active --quiet pipewire.socket && ok "pipewire socket active" || wrn "pipewire socket not active"
     [[ -d ~/dots/.git ]] && ok "dotfiles cloned in ~/dots" || bad "no dotfiles in ~/dots"
     [[ -L ~/.config/mango || -L ~/.config/mango/config.conf ]] && ok "mango config stowed" || wrn "mango config in ~/.config is not a stow link"
+    [[ -d ~/scripts/bin ]] && ok "scripts cloned in ~/scripts" || bad "no ~/scripts/bin"
+    [[ ":$PATH:" == *":$HOME/scripts/bin:"* ]] && ok "scripts/bin in PATH" || bad "scripts/bin not in PATH (re-login)"
+    for b in marks mango-ctl; do
+        [[ -x ~/.local/bin/$b ]] && ok "$b installed in ~/.local/bin" || bad "$b missing (sources in ~/Develop/$b)"
+    done
+    for d in Desktop Documents Downloads Music Pictures Videos Develop; do
+        [[ -d ~/$d ]] || { wrn "missing ~/$d"; continue; }
+    done
+    ok "XDG user directories checked"
+    [[ $(ulimit -r) -ge 90 ]] && ok "realtime priority limit $(ulimit -r)" || wrn "realtime priority limit $(ulimit -r) (realtime group, re-login)"
 fi
 
 sec "Housekeeping"

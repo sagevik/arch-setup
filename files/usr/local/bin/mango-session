@@ -8,6 +8,12 @@
 set -u
 
 export XDG_CURRENT_DESKTOP=mango XDG_SESSION_DESKTOP=mango XDG_SESSION_TYPE=wayland
+export SSH_AUTH_SOCK="${XDG_RUNTIME_DIR}/gcr/ssh"   # gcr-ssh-agent.socket (gnome-keyring)
+
+state="${XDG_STATE_HOME:-$HOME/.local/state}/arch-setup"
+if [[ ! -e $state/first-login-done && -x /usr/local/lib/arch-setup/first-login.sh ]]; then
+    /usr/local/lib/arch-setup/first-login.sh >/dev/null 2>&1 &
+fi
 
 # Hand the session environment to systemd/D-Bus activated services (portals,
 # notifications, ...) as soon as Mango has created its Wayland socket.
@@ -20,7 +26,7 @@ export XDG_CURRENT_DESKTOP=mango XDG_SESSION_DESKTOP=mango XDG_SESSION_TYPE=wayl
             name=${s##*/}
             grep -qx "$name" <<<"$before" && continue
             vars=(WAYLAND_DISPLAY)
-            for v in XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE PATH \
+            for v in XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE PATH SSH_AUTH_SOCK \
                      QT_QPA_PLATFORMTHEME XCURSOR_SIZE; do
                 [[ -n ${!v-} ]] && vars+=("$v")
             done

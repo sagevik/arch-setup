@@ -78,12 +78,13 @@ print_hw() {
     log "Laptop: $IS_LAPTOP  Battery: $HAS_BATTERY  Model: ${PRODUCT:-?}"
 }
 
-# Official-repo packages implied by the hardware (base install: no NVIDIA driver,
-# the dGPU uses nouveau for now).
+# Official-repo packages implied by the hardware. No NVIDIA driver yet (the dGPU
+# uses nouveau until the DKMS build problem is sorted out).
 hw_packages() {
     [[ -n $UCODE_PKG ]] && echo "$UCODE_PKG"
-    echo mesa sof-firmware
-    [[ $IGPU_VENDOR == intel ]] && echo vulkan-intel
+    echo mesa vulkan-icd-loader vulkan-tools mesa-utils sof-firmware fwupd
+    [[ $IGPU_VENDOR == intel ]] && echo vulkan-intel intel-media-driver
     (( AMD_GPU )) && echo vulkan-radeon
+    (( IS_LAPTOP )) && echo tlp tlp-pd upower brightnessctl bolt
     return 0
 }

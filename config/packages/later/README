@@ -1,3 +1,2 @@
-Package lists parked for later. Not installed by the base setup.
-Move a file back to config/packages/ and add its name to PACKAGE_GROUPS
-in config/settings.conf to install it again. AUR lists need yay (removed for now).
+Parked package lists (not installed). The AUR lists need yay, which is not
+installed yet. Move a file to config/packages/ and add it to PACKAGE_GROUPS.
