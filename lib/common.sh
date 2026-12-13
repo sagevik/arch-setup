@@ -133,6 +133,24 @@ as_user() {
         bash -c "$1"
 }
 
+# Failed items that can be retried after first boot. Each is a small bash
+# script run by arch-setup-post in a terminal, as the user (use sudo for root
+# parts), with set -e. First line: description. Commands come on stdin.
+PENDING_DIR=${ARCH_SETUP_PENDING_DIR:-/var/lib/arch-setup/pending}
+pending_add() {   # pending_add ID DESCRIPTION <<'EOF' ... EOF
+    local id=$1 desc=$2 body
+    body=$(cat)
+    printf '# %s\nset -e\n%s\n' "$desc" "$body" | put "$PENDING_DIR/$id.sh" 644
+    log "will be offered again by the post-install script on first login: $id"
+}
+
+print_pending() {
+    local f
+    compgen -G "$PENDING_DIR/*.sh" >/dev/null || return 0
+    printf '\n%sNot completed, offered again on first login (arch-setup-post):%s\n' "$C_Y" "$C_0"
+    for f in "$PENDING_DIR"/*.sh; do printf '  - %s: %s\n' "$(basename "$f" .sh)" "$(sed -n '1s/^# *//p' "$f")"; done
+}
+
 print_warnings() {
     (( ${#WARNINGS[@]} )) || return 0
     printf '\n%sWarnings during this run:%s\n' "$C_Y" "$C_0"

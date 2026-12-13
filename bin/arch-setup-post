@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# arch-setup-post: retry what failed during installation.
+# The installer records each failed item as a small script in
+# /var/lib/arch-setup/pending/<id>.sh (first line = description). mango-session
+# opens this in a terminal on login while items are pending. Run it by hand any
+# time; items run as you, with sudo for root parts. Done items are removed.
+set -uo pipefail
+
+PENDING_DIR=${ARCH_SETUP_PENDING_DIR:-/var/lib/arch-setup/pending}
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/arch-setup"
+LOG="$STATE/post-install.log"
+mkdir -p "$STATE"
+
+b=$'\e[1m' g=$'\e[32m' r=$'\e[31m' y=$'\e[33m' n=$'\e[0m'
+
+if [[ $EUID -eq 0 ]]; then
+    echo "Run arch-setup-post as your user, not root (it uses sudo where needed)." >&2
+    exit 1
+fi
+
+items() { find "$PENDING_DIR" -maxdepth 1 -name '*.sh' -type f 2>/dev/null | sort; }
+desc()  { sed -n '1s/^# *//p' "$1"; }
+
+finish() {
+    echo
+    read -r -p "Press Enter to close. " _
+    exit "${1:-0}"
+}
+
+mapfile -t list < <(items)
+if (( ${#list[@]} == 0 )); then
+    echo "${g}Nothing pending.${n} Everything from the installation is in place."
+    rm -f "$STATE/post-dismissed"
+    [[ -t 0 && ${ARCH_SETUP_POST_AUTO-} == 1 ]] && finish 0
+    exit 0
+fi
+
+echo "${b}arch-setup post-install${n}: ${#list[@]} item(s) did not complete during installation."
+echo "Log of earlier attempts: /var/log/arch-setup/ (install), $LOG (this script)."
+echo
+for i in "${!list[@]}"; do
+    printf '  %d) %s%s%s\n     %s\n' "$((i + 1))" "$b" "$(basename "${list[i]}" .sh)" "$n" "$(desc "${list[i]}")"
+done
+echo
+echo "  [a] run all   [s] choose one by one   [v] view the commands"
+echo "  [l] later (ask again next login)   [n] never ask on login (run arch-setup-post by hand)"
+read -r -p "Choice [a]: " choice
+case ${choice:-a} in
+    l|L) exit 0 ;;
+    n|N) touch "$STATE/post-dismissed"; echo "Not asking on login any more. Run: arch-setup-post"; finish 0 ;;
+    v|V) for f in "${list[@]}"; do printf '\n%s== %s ==%s\n' "$b" "$(basename "$f")" "$n"; cat "$f"; done
+         echo; exec "$0" ;;
+    s|S) mode=ask ;;
+    *)   mode=all ;;
+esac
+
+# Ask for the sudo password once up front.
+sudo -v || { echo "${r}sudo failed${n}"; finish 1; }
+
+ok=0 fail=0
+for f in "${list[@]}"; do
+    id=$(basename "$f" .sh)
+    if [[ $mode == ask ]]; then
+        read -r -p "Run ${b}$id${n} ($(desc "$f"))? [Y/n] " yn
+        [[ ${yn:-y} == [nN]* ]] && continue
+    fi
+    printf '\n%s==> %s%s: %s\n' "$b" "$id" "$n" "$(desc "$f")"
+    printf '\n[%s] %s\n' "$(date '+%F %T')" "$id" >>"$LOG"
+    if (cd "$HOME" && bash "$f") 2>&1 | tee -a "$LOG"; then
+        sudo rm -f "$f" || echo "${y}could not remove $f (remove it by hand)${n}"
+        echo "${g}==> $id: done${n}"; ok=$((ok + 1))
+    else
+        echo "${r}==> $id: failed${n} (kept for the next run; log: $LOG)"; fail=$((fail + 1))
+    fi
+done
+
+echo
+echo "${b}Summary:${n} ${g}$ok done${n}, ${r}$fail failed${n}, $(items | wc -l) still pending."
+(( fail == 0 )) || echo "${y}Failed items stay pending: run arch-setup-post again after fixing the cause.${n}"
+finish $(( fail > 0 ))

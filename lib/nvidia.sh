@@ -29,29 +29,51 @@ installed_kvers() {
     return 0
 }
 
-# Check that the DKMS module was built and installed for every kernel. On
-# failure, keep the build logs where they survive the install.
+nvidia_dkms_ok() {   # nvidia_dkms_ok KVER
+    dkms status nvidia 2>/dev/null | grep -F ", $1," | grep -q ': installed'
+}
+
+# Check the DKMS module for every kernel. A kernel that is missing gets one
+# explicit retry (dkms autoinstall -k, what fixed it by hand). Logs go to
+# /var/log/arch-setup/nvidia-dkms-*; anything still missing is handed to the
+# post-install script.
 nvidia_check_dkms() {
-    local kver ok=1 status logdir=/var/log/arch-setup
-    status=$(dkms status nvidia 2>&1 || true)
+    local kver failed=() logdir=/var/log/arch-setup f
+    mkdir -p "$logdir"
     for kver in $(installed_kvers); do
-        if grep -F ", $kver," <<<"$status" | grep -q ': installed'; then
-            log "nvidia DKMS module: $kver OK"
+        if nvidia_dkms_ok "$kver"; then log "nvidia DKMS module: $kver OK"; continue; fi
+        warn "nvidia DKMS module not built for $kver, retrying: dkms autoinstall -k $kver"
+        dkms autoinstall -k "$kver" >"$logdir/nvidia-dkms-autoinstall-$kver.log" 2>&1 || true
+        for f in /var/lib/dkms/nvidia/*/build/make.log /var/lib/dkms/nvidia/*/"$kver"/*/log/make.log; do
+            [[ -f $f ]] && cp "$f" "$logdir/nvidia-dkms-make-$kver.log"
+        done
+        if nvidia_dkms_ok "$kver"; then
+            log "nvidia DKMS module: $kver OK after retry"
         else
-            ok=0
-            warn "nvidia DKMS module NOT built for $kver"
+            failed+=("$kver")
+            warn "nvidia DKMS module still missing for $kver (logs: $logdir/nvidia-dkms-*-$kver.log)"
         fi
     done
-    if (( ! ok )); then
-        mkdir -p "$logdir"
-        printf '%s\n' "$status" > "$logdir/nvidia-dkms-status.txt"
-        local f
-        for f in /var/lib/dkms/nvidia/*/build/make.log /var/lib/dkms/nvidia/*/*/*/log/make.log; do
-            [[ -f $f ]] && cp "$f" "$logdir/nvidia-dkms-$(echo "${f#/var/lib/dkms/nvidia/}" | tr / _)"
-        done
-        warn "DKMS logs saved to $logdir/nvidia-dkms-*. The iGPU still drives the panel; the dGPU stays unused until fixed (dkms autoinstall)."
-    fi
-    (( ok ))
+    dkms status >"$logdir/nvidia-dkms-status.txt" 2>&1 || true
+    (( ${#failed[@]} )) || return 0
+    local hdrs=() k
+    for k in "${KERNELS[@]}"; do hdrs+=("$k-headers"); done
+    {
+    echo "sudo pacman -S --needed --noconfirm pahole dkms ${hdrs[*]}"
+    cat <<'EOF'
+rc=0
+for d in /usr/lib/modules/*/; do
+    [ -f "$d/pkgbase" ] || continue
+    k=$(basename "$d")
+    if dkms status nvidia | grep -F ", $k," | grep -q ': installed'; then echo "$k: already built"; continue; fi
+    sudo dkms autoinstall -k "$k" || true
+    if dkms status nvidia | grep -F ", $k," | grep -q ': installed'; then echo "$k: OK"; else echo "$k: FAILED (see /var/lib/dkms/nvidia/*/build/make.log)"; rc=1; fi
+done
+[ "$rc" -eq 0 ] && echo "Reboot to load the NVIDIA driver."
+exit "$rc"
+EOF
+    } | pending_add nvidia-dkms "NVIDIA driver: build the DKMS module for: ${failed[*]}"
+    return 1
 }
 
 setup_nvidia() {

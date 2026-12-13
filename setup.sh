@@ -109,6 +109,7 @@ main() {
         if (( CHROOT && ! DRY_RUN )); then touch "$MARKERS/$s.done"; fi
     done
     print_warnings
+    print_pending
     info "setup.sh finished"
 }
 

@@ -55,6 +55,14 @@ fi
                 [[ -n ${!v-} ]] && vars+=("$v")
             done
             WAYLAND_DISPLAY=$name dbus-update-activation-environment --systemd "${vars[@]}"
+            # Items that failed during installation: offer the post-install
+            # script in a terminal (until done or dismissed with [n]).
+            if compgen -G '/var/lib/arch-setup/pending/*.sh' >/dev/null \
+               && [[ ! -e $state/post-dismissed ]] && command -v arch-setup-post >/dev/null; then
+                sleep 2
+                WAYLAND_DISPLAY=$name ARCH_SETUP_POST_AUTO=1 \
+                    foot --app-id arch-setup-post --title "arch-setup post-install" arch-setup-post &
+            fi
             exit 0
         done
     done

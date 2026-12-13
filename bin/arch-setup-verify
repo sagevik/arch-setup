@@ -42,6 +42,8 @@ for m in / /home /.snapshots /var/log /var/cache/pacman/pkg /efi; do
 done
 
 sec "System"
+pend=$(find /var/lib/arch-setup/pending -maxdepth 1 -name '*.sh' 2>/dev/null | wc -l)
+(( pend == 0 )) && ok "nothing pending from the installation" || bad "$pend item(s) failed during installation: run arch-setup-post"
 failed=$(systemctl --failed --no-legend --plain | awk '{print $1}' | tr '\n' ' ')
 [[ -z $failed ]] && ok "no failed system units" || bad "failed units: $failed"
 for u in NetworkManager systemd-timesyncd bluetooth ufw avahi-daemon cups.socket tlp \

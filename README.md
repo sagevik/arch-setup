@@ -71,8 +71,20 @@ Root gets the same password as the user, so emergency shells work.
 | `config/repos.conf` | repos to clone/build (dots, scripts, marks, mango-ctl, nvim, wallpapers, drift) |
 | `config/stow-skip.txt` | dotfile packages never stowed |
 
+## When something fails during installation
+
+Steps that can fail without breaking the system (NVIDIA DKMS build, yay, repo
+clones/builds, Rust toolchain, zsh plugins, packages missing from the repos) only
+warn. Each failure is recorded as a small retry script in
+`/var/lib/arch-setup/pending/<id>.sh` and listed at the end of the install. On
+login, Mango opens a terminal with `arch-setup-post`, which shows the items and
+runs them (as you, sudo where needed): run all, one by one, later, or never ask
+again (`arch-setup-post` still works by hand). Done items are removed; output goes
+to `~/.local/state/arch-setup/post-install.log`. Install-time logs (DKMS
+`make.log` per kernel etc.) are in `/var/log/arch-setup/`.
+
 ## Helpers
 
-`arch-setup-verify` (report), `arch-setup-rollback`, `arch-setup-cleanup-old-root`,
+`arch-setup-verify` (report), `arch-setup-post` (retry failed install items), `arch-setup-rollback`, `arch-setup-cleanup-old-root`,
 `arch-setup-printer` (adds the network printer);
 `extras/archupdate`, `extras/snapshots` (fuzzel menu); `tools/test-vm.sh <iso>` (QEMU test VM).

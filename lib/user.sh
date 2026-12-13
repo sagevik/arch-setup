@@ -34,7 +34,10 @@ user_xdg_dirs() {
 user_rust() {
     command -v rustup >/dev/null 2>&1 || { warn "rustup not installed, skipping Rust toolchain"; return 0; }
     info "rust: rustup default stable"
-    as_user "rustup default stable" || warn "rustup default stable failed (run it manually)"
+    as_user "rustup default stable" || {
+        warn "rustup default stable failed"
+        pending_add rust "Rust: install the stable toolchain (rustup default stable)" <<<"rustup default stable"
+    }
 }
 
 # zsh plugins: run the dotfiles' own installer (~/.config/zsh/install_zsh_plugins*),
@@ -49,8 +52,11 @@ user_zsh_plugins() {
     if [[ ! -x $script ]]; then
         runner=$(sed -n '1s/^#![[:space:]]*//p' "$script"); runner=${runner:-zsh}
     fi
-    as_user "cd '$zdir' && ZDOTDIR='$zdir' XDG_CONFIG_HOME=\$HOME/.config ${runner:+$runner }'$script'" \
-        || warn "install_zsh_plugins failed"
+    local cmd="cd '$zdir' && ZDOTDIR='$zdir' XDG_CONFIG_HOME=\$HOME/.config ${runner:+$runner }'$script'"
+    as_user "$cmd" || {
+        warn "install_zsh_plugins failed"
+        pending_add zsh-plugins "zsh plugins: run ${script##*/}" <<<"$cmd"
+    }
 }
 
 # First-boot wallpaper: copy a random image to ~/Pictures/wallpapers/.current
@@ -128,21 +134,31 @@ sync_repo() {   # sync_repo NAME URL DEST [private] [flags]
     fi
 }
 
-build_repo() {   # build_repo NAME DEST ACTION
-    local name=$1 dest="/home/$USERNAME/$2" action=$3
-    case $action in
-        make)
-            as_user "cd '$dest' && GOTOOLCHAIN=auto make install INSTALL_DIR=\$HOME/.local/bin BINDIR=\$HOME/.local/bin DESTDIR=" \
-                || warn "$name: build failed" ;;
+# Build command for make/cargo repos, run as the user (also used for retries).
+repo_build_cmd() {   # repo_build_cmd DEST(relative to ~) ACTION
+    local rel=$1 dest="/home/$USERNAME/$1"
+    case $2 in
+        make) printf '%s' "cd \"\$HOME/$rel\" && GOTOOLCHAIN=auto make install INSTALL_DIR=\$HOME/.local/bin BINDIR=\$HOME/.local/bin DESTDIR=" ;;
         cargo)
             if [[ -f $dest/pyproject.toml ]]; then
-                as_user "cd '$dest' && uv tool install --force ." || warn "$name: uv tool install failed"
+                printf '%s' "cd \"\$HOME/$rel\" && uv tool install --force ."
             else
                 # cargo's default root: binaries land in ~/.cargo/bin.
-                local locked=''; [[ -f $dest/Cargo.lock ]] && locked='--locked'
-                as_user "cd '$dest' && cargo install ${locked:+$locked }--path ." \
-                    || warn "$name: cargo install failed"
+                local locked=''; [[ -f $dest/Cargo.lock ]] && locked='--locked '
+                printf '%s' "cd \"\$HOME/$rel\" && cargo install ${locked}--path ."
             fi ;;
+    esac
+}
+
+build_repo() {   # build_repo NAME DEST ACTION
+    local name=$1 dest="/home/$USERNAME/$2" action=$3 cmd
+    case $action in
+        make|cargo)
+            cmd=$(repo_build_cmd "$2" "$action")
+            as_user "$cmd" || {
+                warn "$name: build ($action) failed"
+                pending_add "repo-$name" "$name: build ($action) in ~/$2" <<<"$cmd"
+            } ;;
         link:*)
             local link="/home/$USERNAME/${action#link:}"
             if [[ -e $link && ! -L $link ]]; then
@@ -153,6 +169,23 @@ build_repo() {   # build_repo NAME DEST ACTION
         clone) : ;;
         *) warn "$name: unknown action '$action'" ;;
     esac
+}
+
+pending_repo_clone() {   # NAME URL DEST ACTION
+    local name=$1 url=$2 dest=$3 action=$4
+    if [[ $action == stow ]]; then
+        # Clone + stow with host variants, skip list and conflict backups.
+        pending_add "repo-$name" "$name: clone $url and deploy the dotfiles" <<<"sudo /opt/arch-setup/setup.sh --only dotfiles"
+        return 0
+    fi
+    {
+        printf 'mkdir -p "$(dirname "$HOME/%s")"\n' "$dest"
+        printf '[ -d "$HOME/%s/.git" ] || git clone %q "$HOME/%s"\n' "$dest" "$url" "$dest"
+        case $action in
+            make|cargo) repo_build_cmd "$dest" "$action"; echo ;;
+            link:*) printf 'ln -sfn "$HOME/%s" "$HOME/%s"\n' "$dest" "${action#link:}" ;;
+        esac
+    } | pending_add "repo-$name" "$name: clone $url to ~/$dest${action:+ ($action)}"
 }
 
 setup_repos() {
@@ -167,7 +200,10 @@ setup_repos() {
         if (( DRY_RUN )); then continue; fi
         local priv=''; [[ $flags == *private* ]] && priv=1
         if ! sync_repo "$name" "$url" "$dest" "$priv" "$flags"; then
-            [[ $flags == *private* && -z ${GIT_TOKEN-} ]] || warn "$name: clone failed"
+            if [[ $flags != *private* || -n ${GIT_TOKEN-} ]]; then
+                warn "$name: clone failed"
+                pending_repo_clone "$name" "$url" "$dest" "$action"
+            fi
             continue
         fi
         build_repo "$name" "$dest" "$action"
