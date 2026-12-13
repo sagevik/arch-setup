@@ -1,0 +1,6 @@
+# PipeWire stack + music production (tuning lives in ~/dots)
+pipewire pipewire-alsa pipewire-jack pipewire-pulse wireplumber libpulse gst-plugin-pipewire
+realtime-privileges qpwgraph carla
+cardinal cardinal-data cardinal-standalone cardinal-vst3
+dexed-clap surge-xt-clap lsp-plugins-vst3 lsp-plugins-docs linuxsampler
+audacity picard spotify-launcher

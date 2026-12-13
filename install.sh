@@ -5,10 +5,11 @@
 #   git clone <this repo> && cd arch-setup && ./install.sh
 #
 # Asks everything up front, then runs unattended:
-#   A  disk     partition/LUKS/btrfs (fresh) or replace system subvolumes (reinstall)
+#   A  disk     partition + btrfs (fresh) or replace system subvolumes (reinstall)
 #   B  base     pacstrap, fstab, locale, user, carry-over, Wi-Fi import
-#   C  setup    setup.sh inside arch-chroot (packages, config, AUR, dotfiles, boot, snapshots)
-#   D  firstboot  one-shot service on first boot (firewall, VM pool, baseline snapshot, report)
+#   C  setup    setup.sh inside arch-chroot (packages, GRUB, dotfiles, snapshots)
+#   D  firstboot  one-shot service on first boot (baseline snapshot, report)
+# Base install: official repos only, no encryption, tty login (username + password) -> Mango.
 set -Eeuo pipefail
 
 ARCH_SETUP_ROOT=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
@@ -27,8 +28,7 @@ source "$ARCH_SETUP_ROOT/lib/user.sh"
 RUN_DIR=/run/arch-setup
 STATE=$RUN_DIR/state
 LOG=$RUN_DIR/install.log
-MODE='' DISK='' ENCRYPT=1 HOSTNAME_SET='' LUKS_PASS='' USER_PASS='' OLD_ROOT='' GIT_TOKEN=''
-FORCE_NO_ENCRYPT=0
+MODE='' DISK='' HOSTNAME_SET='' USER_PASS='' OLD_ROOT='' GIT_TOKEN='' FS_UUID=''
 
 usage() {
     cat <<EOF
@@ -36,7 +36,6 @@ Usage: ./install.sh [options]
   --mode fresh|reinstall  fresh wipes the disk; reinstall keeps @home (and @pkg)
   --disk /dev/X           target disk
   --host NAME             hostname (known: ${KNOWN_HOSTS[*]})
-  --no-encrypt            fresh install without LUKS (normal login prompt, no autologin)
   --dry-run               print the plan, change nothing
   -h, --help
 EOF
@@ -50,7 +49,6 @@ while (($#)); do
         --mode) MODE=$2; shift ;;
         --disk) DISK=$2; shift ;;
         --host) HOSTNAME_SET=$2; shift ;;
-        --no-encrypt) FORCE_NO_ENCRYPT=1 ;;
         --dry-run) DRY_RUN=1 ;;
         -h|--help) usage; exit 0 ;;
         *) usage; die "unknown option: $1" ;;
@@ -64,7 +62,7 @@ preflight() {
     [[ -d /sys/firmware/efi/efivars ]] || die "Not booted in UEFI mode."
     [[ -d /run/archiso ]] || warn "This does not look like the Arch ISO."
     curl -fsI --max-time 10 https://archlinux.org >/dev/null || die "No internet connection (use iwctl or Ethernet)."
-    local c; for c in sgdisk cryptsetup mkfs.btrfs mkfs.fat pacstrap arch-chroot genfstab git; do
+    local c; for c in sgdisk mkfs.btrfs mkfs.fat pacstrap arch-chroot genfstab git; do
         have "$c" || die "Missing tool on the ISO: $c"
     done
     mkdir -p "$STATE"
@@ -90,13 +88,8 @@ ask_questions() {
     [[ $HOSTNAME_SET =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || die "Invalid hostname: $HOSTNAME_SET"
     load_host "$HOSTNAME_SET"
 
-    if [[ $MODE == fresh ]]; then
-        ENCRYPT=1; (( FORCE_NO_ENCRYPT )) && ENCRYPT=0
-        if (( ENCRYPT )) && (( ! DRY_RUN )); then LUKS_PASS=$(ask_secret "New disk encryption passphrase"); fi
-    else
-        probe_existing
-        if (( ENCRYPT )); then LUKS_PASS=$(ask_secret "Existing disk encryption passphrase" 0); fi
-        check_reinstall   # opens LUKS read-only checks, refuses if @home is missing
+    if [[ $MODE == reinstall ]]; then
+        check_reinstall   # read-only checks, refuses if @home is missing
     fi
     (( DRY_RUN )) || USER_PASS=$(ask_secret "Password for $USERNAME")
 
@@ -112,11 +105,11 @@ confirm() {
     log "mode:       $MODE"
     log "disk:       $DISK ($(lsblk -dno SIZE,MODEL "$DISK" | xargs))"
     log "hostname:   $HOSTNAME_SET (host config: ${HOST_CONF##*/})"
-    log "encryption: $( (( ENCRYPT )) && echo 'LUKS2 (autologin to Mango after unlock)' || echo 'none (login prompt on tty1)')"
+    log "login:      tty1 prompt (username + password), then Mango"
     log "user:       $USERNAME (uid $USER_UID)"
     print_hw
     if [[ $MODE == fresh ]]; then
-        log "layout:     ${ESP_SIZE} ESP + $( (( ENCRYPT )) && echo LUKS2/)btrfs (${SUBVOLS[*]})"
+        log "layout:     ${ESP_SIZE} ESP (/efi) + btrfs (${SUBVOLS[*]})"
         printf '\n%sALL DATA ON %s WILL BE ERASED.%s\n' "$C_R" "$DISK" "$C_0"
         (( DRY_RUN )) && return 0
         [[ $(ask "Type the disk name (${DISK##*/}) to continue") == "${DISK##*/}" ]] || die "Aborted."
@@ -131,12 +124,9 @@ write_install_env() {
     put "$MNT/opt/arch-setup/state/install.env" 600 <<EOF
 MODE=$MODE
 HOSTNAME_SET=$HOSTNAME_SET
-ENCRYPT=$ENCRYPT
 DISK=$DISK
 ESP_PART=$ESP_PART
-ESP_PARTNUM=$ESP_PARTNUM
 ROOT_PART=$ROOT_PART
-LUKS_UUID=$LUKS_UUID
 FS_UUID=$FS_UUID
 OLD_ROOT=$OLD_ROOT
 INSTALLED_AT=$(date -Is)
@@ -181,7 +171,9 @@ main() {
     info "Phase C: system setup inside the new system"
     trap - ERR
     if ! arch-chroot "$MNT" env GIT_TOKEN="${GIT_TOKEN-}" /opt/arch-setup/setup.sh --chroot; then
-        warn "setup.sh failed. The target is still mounted: fix the cause, then resume with"
+        mkdir -p "$MNT/var/log/arch-setup" && cp "$LOG" "$MNT/var/log/arch-setup/install-failed.log"
+        warn "setup.sh failed (log: $LOG, also copied to $MNT/var/log/arch-setup/install-failed.log)."
+        warn "The target is still mounted: fix the cause, then resume with"
         warn "  arch-chroot $MNT /opt/arch-setup/setup.sh --chroot"
         warn "(every setup step is idempotent; finished steps are skipped)."
         exit 1
@@ -193,8 +185,8 @@ main() {
     print_warnings
     teardown
     info "Done. Remove the USB stick and reboot."
-    log "First boot: Limine menu (snapshots submenu) -> LUKS passphrase -> Mango."
-    log "A one-time service finishes setup on first boot; report: /var/log/arch-setup/firstboot.log"
+    log "First boot: GRUB menu (with 'Arch Linux snapshots') -> tty1 login -> Mango."
+    log "A one-time service takes the baseline snapshot; report: /var/log/arch-setup/firstboot.log"
 }
 
 main "$@"

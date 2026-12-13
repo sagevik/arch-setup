@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# arch-setup-verify: post-install report. Safe to run any time.
-#   arch-setup-verify            as the user in the Mango session (session checks + sudo for the rest)
+# arch-setup-verify: post-install report for the base install. Safe to run any time.
+#   arch-setup-verify            as the user in the Mango session (uses sudo where needed)
 #   arch-setup-verify --system   as root (used by the first-boot service)
 set -uo pipefail
 
@@ -10,80 +10,57 @@ source "$ARCH_SETUP_ROOT/config/settings.conf"
 
 SYSTEM=0; [[ ${1-} == --system ]] && SYSTEM=1
 pass=0 warnc=0 fail=0
-ok()   { printf '  \e[32mPASS\e[0m %s\n' "$*"; pass=$((pass + 1)); }
-wrn()  { printf '  \e[33mWARN\e[0m %s\n' "$*"; warnc=$((warnc + 1)); }
-bad()  { printf '  \e[31mFAIL\e[0m %s\n' "$*"; fail=$((fail + 1)); }
-sec()  { printf '\n\e[1m%s\e[0m\n' "$*"; }
+ok()  { printf '  \e[32mPASS\e[0m %s\n' "$*"; pass=$((pass + 1)); }
+wrn() { printf '  \e[33mWARN\e[0m %s\n' "$*"; warnc=$((warnc + 1)); }
+bad() { printf '  \e[31mFAIL\e[0m %s\n' "$*"; fail=$((fail + 1)); }
+sec() { printf '\n\e[1m%s\e[0m\n' "$*"; }
 asroot() { if [[ $EUID -eq 0 ]]; then "$@"; else sudo "$@"; fi; }
 
-sec "Boot and snapshots"
-if efibootmgr 2>/dev/null | grep -qi limine; then ok "Limine boot entry in NVRAM"; else bad "no Limine boot entry (efibootmgr)"; fi
-if asroot test -f /boot/limine.conf; then
-    ok "/boot/limine.conf present (timeout: $(asroot sed -n 's/^timeout:\s*//p' /boot/limine.conf | head -n1))"
-else bad "/boot/limine.conf missing"; fi
-if [[ -f /etc/snapper/configs/root ]]; then ok "snapper config 'root'"; else bad "no snapper config 'root'"; fi
+sec "Boot"
+efibootmgr 2>/dev/null | grep -q 'GRUB' && ok "GRUB boot entry in NVRAM" || wrn "no GRUB NVRAM entry (fallback EFI/BOOT/BOOTX64.EFI is used)"
+asroot test -f /efi/EFI/BOOT/BOOTX64.EFI && ok "fallback bootloader on ESP" || wrn "no fallback bootloader on ESP"
+if [[ -f /boot/grub/grub.cfg ]]; then
+    ok "grub.cfg present"
+    grep -q 'snapshots' /boot/grub/grub-btrfs.cfg 2>/dev/null && ok "grub-btrfs snapshot menu generated" || wrn "no grub-btrfs menu yet (needs at least one snapshot)"
+else bad "/boot/grub/grub.cfg missing"; fi
+for k in "${KERNELS[@]}"; do
+    [[ -f /boot/vmlinuz-$k ]] && ok "kernel $k in /boot (inside @, part of snapshots)" || bad "kernel $k missing"
+done
+grep -q grub-btrfs-overlayfs /etc/mkinitcpio.conf && ok "overlayfs hook (writable snapshot boots)" || wrn "no grub-btrfs-overlayfs hook"
+
+sec "Snapshots"
+[[ -f /etc/snapper/configs/root ]] && ok "snapper config 'root'" || bad "no snapper config 'root'"
 pacman -Qq snap-pac >/dev/null 2>&1 && ok "snap-pac installed (pre/post snapshots on every pacman run)" || bad "snap-pac missing"
-n=$(asroot snapper -c root list 2>/dev/null | awk 'NR>2' | grep -vc '^ *0 ' || true)
+n=$(asroot snapper -c root list 2>/dev/null | awk 'NR>2' | grep -vcE '^ *0 ' || true)
 (( n > 0 )) && ok "$n snapshot(s) (limit $SNAPSHOT_LIMIT)" || wrn "no snapshots yet"
-systemctl is-enabled limine-snapper-sync.service >/dev/null 2>&1 && ok "limine-snapper-sync enabled" || bad "limine-snapper-sync.service not enabled"
-if have=$(command -v limine-snapper-list); then
-    asroot "$have" 2>/dev/null | tail -n 5 | sed 's/^/       /'
-fi
-esp_use=$(df --output=pcent /boot | tail -n1 | tr -d ' %')
-(( esp_use < 85 )) && ok "ESP usage ${esp_use}%" || wrn "ESP usage ${esp_use}% (snapshot entries stop at 85%)"
+for u in grub-btrfsd.service snapper-cleanup.timer; do
+    systemctl is-enabled "$u" >/dev/null 2>&1 && ok "enabled: $u" || bad "not enabled: $u"
+done
 grep -q 'subvolid=' /etc/fstab && bad "fstab contains subvolid= (breaks rollbacks)" || ok "fstab mounts by subvol name"
-for m in / /home /.snapshots /var/log /var/cache/pacman/pkg /boot; do
+for m in / /home /.snapshots /var/log /var/cache/pacman/pkg /efi; do
     findmnt -n "$m" >/dev/null && ok "mounted: $m" || bad "not mounted: $m"
 done
-asroot test -e /etc/sudoers.d/99-arch-setup-build && bad "temporary build sudoers file still present" || ok "no temporary sudoers rules"
 
-sec "Services"
+sec "System"
 failed=$(systemctl --failed --no-legend --plain | awk '{print $1}' | tr '\n' ' ')
 [[ -z $failed ]] && ok "no failed system units" || bad "failed units: $failed"
-for u in NetworkManager bluetooth systemd-timesyncd ufw avahi-daemon cups.socket tlp snapper-cleanup.timer paccache.timer reflector.timer; do
-    systemctl cat "$u" >/dev/null 2>&1 || continue
+for u in NetworkManager systemd-timesyncd; do
     systemctl is-enabled "$u" >/dev/null 2>&1 && ok "enabled: $u" || wrn "not enabled: $u"
 done
-asroot ufw status 2>/dev/null | grep -q 'Status: active' && ok "firewall active" || wrn "firewall not active"
-
-sec "Power"
-if [[ -r /sys/class/power_supply/BAT0/charge_control_end_threshold ]]; then
-    s=$(cat /sys/class/power_supply/BAT0/charge_control_start_threshold 2>/dev/null || echo ?)
-    e=$(cat /sys/class/power_supply/BAT0/charge_control_end_threshold)
-    [[ $s == "$CHARGE_START" && $e == "$CHARGE_STOP" ]] && ok "charge thresholds $s/$e" || wrn "charge thresholds $s/$e (expected $CHARGE_START/$CHARGE_STOP)"
-fi
-for d in /sys/bus/pci/devices/*; do
-    [[ $(cat "$d/vendor") == 0x10de && $(cat "$d/class") == 0x03* ]] || continue
-    st=$(cat "$d/power/runtime_status")
-    [[ $st == suspended ]] && ok "NVIDIA dGPU ${d##*/} suspended" \
-        || wrn "NVIDIA dGPU ${d##*/} is $st (expected 'suspended' at idle; check: sudo fuser -v /dev/nvidia* /dev/dri/dgpu)"
-done
+systemctl is-enabled getty@tty1.service >/dev/null 2>&1 && ok "tty1 login prompt" || wrn "getty@tty1 not enabled"
+[[ -e /etc/systemd/system/getty@tty1.service.d/autologin.conf ]] && wrn "autologin is configured" || ok "no autologin (login with username + password)"
 
 if (( ! SYSTEM )); then
     sec "Session (run inside Mango)"
     [[ ${XDG_CURRENT_DESKTOP-} == mango ]] && ok "XDG_CURRENT_DESKTOP=mango" || wrn "not running inside the Mango session"
-    [[ -n ${WLR_DRM_DEVICES-} ]] && ok "WLR_DRM_DEVICES=$WLR_DRM_DEVICES" || wrn "WLR_DRM_DEVICES not set (fine without a dGPU)"
-    [[ $(ulimit -r) -ge 90 ]] && ok "realtime priority limit $(ulimit -r)" || bad "realtime priority limit $(ulimit -r) (need realtime group, re-login)"
-    [[ $(ulimit -l) == unlimited ]] && ok "memlock unlimited" || wrn "memlock $(ulimit -l)"
-    id -nG | grep -qw realtime && ok "user in realtime group" || bad "user not in realtime group"
     systemctl --user is-active --quiet pipewire.socket && ok "pipewire socket active" || wrn "pipewire socket not active"
-    [[ -S ${SSH_AUTH_SOCK-/nonexistent} ]] && ok "ssh agent socket $SSH_AUTH_SOCK" || wrn "no ssh agent socket"
-    [[ -f ~/.ssh/id_ed25519 ]] && ok "ssh key present" || wrn "no ssh key yet: ssh-keygen -t ed25519, then add it to Codeberg/GitHub"
-
-    sec "Leftover references in ~/dots and ~/scripts (tools not installed)"
-    pat='\b(wmenu|zen-browser|timeshift|grub-mkconfig|swaync|xrdb|kdeconnectd|waybar|sddm)\b'
-    hits=$(grep -rnIE "$pat" ~/dots ~/scripts --exclude-dir=.git --exclude-dir=plugins 2>/dev/null \
-           | grep -v 'wmenu-askpass' | grep -vE ':[0-9]+:\s*#' | cut -c1-160)
-    if [[ -n $hits ]]; then wrn "$(wc -l <<<"$hits") line(s):"; sed 's/^/       /' <<<"$hits"; else ok "none"; fi
+    [[ -d ~/dots/.git ]] && ok "dotfiles cloned in ~/dots" || bad "no dotfiles in ~/dots"
+    [[ -L ~/.config/mango || -L ~/.config/mango/config.conf ]] && ok "mango config stowed" || wrn "mango config in ~/.config is not a stow link"
 fi
 
 sec "Housekeeping"
-if asroot test -f /opt/arch-setup/state/install.env; then
-    # shellcheck source=/dev/null
-    old=$(asroot sed -n 's/^OLD_ROOT=//p' /opt/arch-setup/state/install.env)
-    [[ -n $old ]] && wrn "old root subvolume $old still exists: sudo arch-setup-cleanup-old-root when happy"
-fi
-grep -q '^\[multilib\]' /etc/pacman.conf && wrn "multilib enabled" || ok "multilib disabled"
+olds=$(asroot sh -c 'd=$(mktemp -d); mount -o subvolid=5 "$(findmnt -no SOURCE /home | sed "s/\[.*//")" "$d" && ls -d "$d"/@old_* 2>/dev/null | xargs -rn1 basename; umount "$d"; rmdir "$d"' 2>/dev/null)
+[[ -n $olds ]] && wrn "old root subvolume(s): $(echo "$olds" | tr '\n' ' ')(sudo arch-setup-cleanup-old-root)" || ok "no old root subvolumes"
 
 printf '\n%d passed, %d warnings, %d failed\n' "$pass" "$warnc" "$fail"
 (( fail == 0 ))

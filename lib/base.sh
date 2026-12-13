@@ -2,31 +2,18 @@
 # Base system (runs on the ISO against $MNT): pacstrap, fstab, locale, user,
 # reinstall carry-over and Wi-Fi import.
 
-kernel_cmdline() {
-    local root
-    if (( ENCRYPT )); then
-        root="rd.luks.name=$LUKS_UUID=$MAPPER root=/dev/mapper/$MAPPER"
-    else
-        root="root=UUID=$FS_UUID"
-    fi
-    echo "$root rootflags=subvol=/@ rw $KERNEL_EXTRA_CMDLINE"
-}
-
 mkinitcpio_hooks() {   # mkinitcpio_hooks [overlay=0|1]
-    local hooks="base systemd keyboard autodetect microcode modconf sd-vconsole block"
-    (( ENCRYPT )) && hooks+=" sd-encrypt"
-    hooks+=" filesystems fsck"
-    (( ${1:-0} )) && hooks+=" sd-btrfs-overlayfs"
+    # Arch default hooks (busybox initramfs). keyboard before autodetect so
+    # external/docked keyboards work in the early shell.
+    local hooks="base udev keyboard autodetect microcode modconf kms keymap consolefont block filesystems fsck"
+    if (( ${1:-0} )); then hooks+=" grub-btrfs-overlayfs"; fi   # writable boots of read-only snapshots
     echo "$hooks"
 }
 
 write_mkinitcpio_conf() {   # write_mkinitcpio_conf ROOTPREFIX [overlay]
-    local prefix=$1 mod
-    mod=$(initramfs_gpu_module)
-    put "$prefix/etc/mkinitcpio.conf" 644 <<EOF
-# Managed by arch-setup. keyboard comes before autodetect so external/docked
-# keyboards work at the LUKS prompt.
-MODULES=($mod)
+    put "$1/etc/mkinitcpio.conf" 644 <<EOF
+# Managed by arch-setup.
+MODULES=()
 BINARIES=()
 FILES=()
 HOOKS=($(mkinitcpio_hooks "${2:-0}"))
@@ -77,7 +64,6 @@ EOF
     run arch-chroot "$MNT" locale-gen
     run arch-chroot "$MNT" hwclock --systohc
     run arch-chroot "$MNT" systemd-machine-id-setup
-    printf '%s\n' "$(kernel_cmdline)" | put "$MNT/etc/kernel/cmdline" 644
 
     info "Creating user $USERNAME"
     if (( DRY_RUN )); then log "useradd $USERNAME (uid $USER_UID, shell $USER_SHELL, wheel)"; else
@@ -86,8 +72,9 @@ EOF
             [[ -d $MNT/home/$USERNAME ]] && mkhome=-M   # reinstall: home already exists
             arch-chroot "$MNT" useradd "$mkhome" -u "$USER_UID" -U -G wheel -s "$USER_SHELL" "$USERNAME"
         fi
-        printf '%s:%s\n' "$USERNAME" "$USER_PASS" | arch-chroot "$MNT" chpasswd
-        arch-chroot "$MNT" passwd -l root >/dev/null
+        # Root gets the same password for now, so emergency/rescue shells work while
+        # the base install is being debugged.
+        printf '%s:%s\nroot:%s\n' "$USERNAME" "$USER_PASS" "$USER_PASS" | arch-chroot "$MNT" chpasswd
     fi
     printf '%%wheel ALL=(ALL:ALL) ALL\n' | put "$MNT/etc/sudoers.d/10-wheel" 440
 }

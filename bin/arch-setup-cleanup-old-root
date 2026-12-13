@@ -4,7 +4,7 @@
 set -euo pipefail
 [[ $EUID -eq 0 ]] || exec sudo "$0" "$@"
 
-src=$(findmnt -no SOURCE / | sed 's/\[.*//')
+src=$(findmnt -no SOURCE /home | sed 's/\[.*//')
 top=$(mktemp -d)
 trap 'umount "$top" 2>/dev/null; rmdir "$top"' EXIT
 mount -o subvolid=5 "$src" "$top"

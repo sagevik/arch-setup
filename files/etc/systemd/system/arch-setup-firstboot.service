@@ -1,7 +1,6 @@
 [Unit]
 Description=arch-setup: finish installation on first boot
-Wants=network-online.target
-After=network-online.target libvirtd.service virtstoraged.socket
+After=local-fs.target dbus.service
 ConditionPathExists=!/var/lib/arch-setup/firstboot.done
 
 [Service]

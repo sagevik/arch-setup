@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# archupdate: system update for the snapper + Limine setup.
-# Replacement for the timeshift/grub version in ~/scripts/bin/archupdate:
+# archupdate: system update for the snapper + GRUB/grub-btrfs setup.
+# Replacement for the timeshift version in ~/scripts/bin/archupdate:
 #   - no manual snapshots: snap-pac takes a pre/post pair around every pacman run,
-#     limine-snapper-sync adds them to the boot menu (max 10, oldest dropped)
-#   - no grub-mkconfig: the Limine mkinitcpio hook updates boot entries itself
+#     grub-btrfsd adds them to the GRUB snapshots menu (max 10, oldest dropped)
+#   - no grub-mkconfig: kernel updates keep the same file names in /boot, and
+#     grub-btrfsd refreshes the snapshot submenu by itself
 set -euo pipefail
 
 notify() { printf '%s\n' "$*"; command -v notify-send >/dev/null && notify-send -a archupdate "archupdate" "$*" || true; }
 
 repo=$(checkupdates 2>/dev/null || true)
-aur=$(yay -Qua 2>/dev/null || true)
+aur=$(command -v yay >/dev/null && yay -Qua 2>/dev/null || true)
 if [[ -z $repo && -z $aur ]]; then notify "No updates available"; exit 0; fi
 
 printf '\e[1mRepo updates (%d):\e[0m\n%s\n' "$(grep -c . <<<"$repo" || true)" "$repo"

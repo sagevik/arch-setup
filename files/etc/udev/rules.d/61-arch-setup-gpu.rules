@@ -1,4 +1,0 @@
-# Managed by arch-setup: stable, colon-free GPU paths for WLR_DRM_DEVICES.
-# /dev/dri/igpu = the boot GPU (the iGPU on hybrid laptops), /dev/dri/dgpu = NVIDIA.
-SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ATTRS{boot_vga}=="1", SYMLINK+="dri/igpu"
-SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ATTRS{vendor}=="0x10de", SYMLINK+="dri/dgpu"

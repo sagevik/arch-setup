@@ -1,42 +1,13 @@
 #!/usr/bin/env bash
-# mango-session: start Mango with the right GPU setup and session environment.
-# Started from /etc/zsh/zlogin on tty1, after the user's zsh login files, so
-# PATH and everything from ~/.config/zsh/.zprofile is already exported.
+# mango-session: start Mango with a proper session environment.
+# Started from /etc/zsh/zlogin after you log in on tty1 (username + password),
+# once the user's zsh login files have run, so PATH and everything from
+# ~/.config/zsh/.zprofile is already exported.
 #
-# Hybrid Intel/AMD + NVIDIA laptops:
-#   - dGPU without display outputs (render-offload only): Mango runs on the iGPU
-#     only and NVIDIA's EGL vendor is hidden, so the dGPU can runtime-suspend.
-#     Use `gpu-run <app>` (or `prime-run`) to run an app on the dGPU.
-#   - dGPU with its own outputs (e.g. HDMI wired to NVIDIA): both GPUs are given
-#     to Mango; the dGPU then stays awake while Mango runs.
-# /dev/dri/igpu and /dev/dri/dgpu come from /etc/udev/rules.d/61-arch-setup-gpu.rules.
-
+# Base install: no GPU pinning (no NVIDIA driver yet; the dGPU uses nouveau).
 set -u
 
-igpu=/dev/dri/igpu
-dgpu=/dev/dri/dgpu
-
-if [[ -e $dgpu && -e $igpu && $(readlink -f "$igpu") != "$(readlink -f "$dgpu")" ]]; then
-    dcard=$(basename "$(readlink -f "$dgpu")")
-    if compgen -G "/sys/class/drm/${dcard}-*" >/dev/null; then
-        export WLR_DRM_DEVICES="$igpu:$dgpu"
-    else
-        export WLR_DRM_DEVICES="$igpu"
-        mesa=(/usr/share/glvnd/egl_vendor.d/*mesa*.json)
-        if [[ -e ${mesa[0]} ]]; then
-            __EGL_VENDOR_LIBRARY_FILENAMES=$(IFS=:; echo "${mesa[*]}")
-            export __EGL_VENDOR_LIBRARY_FILENAMES
-        fi
-    fi
-fi
-
 export XDG_CURRENT_DESKTOP=mango XDG_SESSION_DESKTOP=mango XDG_SESSION_TYPE=wayland
-export SSH_AUTH_SOCK="${XDG_RUNTIME_DIR}/gcr/ssh"
-
-state="${XDG_STATE_HOME:-$HOME/.local/state}/arch-setup"
-if [[ ! -e $state/first-login-done ]]; then
-    /usr/local/lib/arch-setup/first-login.sh >/dev/null 2>&1 &
-fi
 
 # Hand the session environment to systemd/D-Bus activated services (portals,
 # notifications, ...) as soon as Mango has created its Wayland socket.
@@ -49,8 +20,8 @@ fi
             name=${s##*/}
             grep -qx "$name" <<<"$before" && continue
             vars=(WAYLAND_DISPLAY)
-            for v in XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE PATH SSH_AUTH_SOCK \
-                     QT_QPA_PLATFORMTHEME XCURSOR_SIZE WLR_DRM_DEVICES __EGL_VENDOR_LIBRARY_FILENAMES; do
+            for v in XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE PATH \
+                     QT_QPA_PLATFORMTHEME XCURSOR_SIZE; do
                 [[ -n ${!v-} ]] && vars+=("$v")
             done
             WAYLAND_DISPLAY=$name dbus-update-activation-environment --systemd "${vars[@]}"
@@ -61,5 +32,5 @@ fi
 
 mango
 status=$?
-(( status == 0 )) || printf 'Mango exited with status %d. Log in again or run mango-session.\n' "$status"
+(( status == 0 )) || printf 'Mango exited with status %d. Run mango-session to start it again.\n' "$status"
 exit "$status"

@@ -1,5 +1,4 @@
-# Core system
-base base-devel linux linux-headers linux-zen linux-zen-headers linux-firmware
-mkinitcpio dkms efibootmgr limine snapper btrfs-progs cryptsetup dosfstools zram-generator
-sudo man-db man-pages pacman-contrib pkgfile reflector smartmontools dmidecode ddrescue
-terminus-font git vim nano curl unzip openssh acl pciutils usbutils rsync
+# Core system (no AUR, no DKMS)
+base linux linux-zen linux-firmware mkinitcpio
+btrfs-progs dosfstools efibootmgr grub snapper zram-generator
+sudo zsh git stow vim nano man-db openssh terminus-font networkmanager

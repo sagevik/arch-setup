@@ -1,20 +1,6 @@
 # shellcheck shell=bash
-# User-level setup: toolchains, own repos (clone/build), dotfiles (stow).
+# User-level setup: own repos (clone/build) and dotfiles (stow).
 # Everything runs as $USERNAME via as_user.
-
-user_dirs() {
-    local home="/home/$USERNAME" vm="/home/$USERNAME/$VM_IMAGES_DIR"
-    as_user "mkdir -p '$home/.local/bin' '$home/Develop' '${vm%/*}'"
-    if [[ ! -d $vm ]]; then
-        as_user "mkdir -p '$vm'"
-        run chattr +C "$vm"          # NOCOW for VM disk images; only works while empty
-    fi
-}
-
-setup_toolchains() {
-    info "Toolchains"
-    if have rustup; then as_user 'rustup default stable >/dev/null'; fi
-}
 
 # repos.conf line: name | url | dest (relative to ~) | action
 #   action: stow | link:<path relative to ~> | make | cargo | clone

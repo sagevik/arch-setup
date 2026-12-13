@@ -78,32 +78,12 @@ print_hw() {
     log "Laptop: $IS_LAPTOP  Battery: $HAS_BATTERY  Model: ${PRODUCT:-?}"
 }
 
-# Official-repo packages implied by the hardware.
+# Official-repo packages implied by the hardware (base install: no NVIDIA driver,
+# the dGPU uses nouveau for now).
 hw_packages() {
     [[ -n $UCODE_PKG ]] && echo "$UCODE_PKG"
-    echo mesa vulkan-icd-loader vulkan-tools mesa-utils sof-firmware fwupd
-    [[ $IGPU_VENDOR == intel ]] && echo intel-media-driver vulkan-intel
+    echo mesa sof-firmware
+    [[ $IGPU_VENDOR == intel ]] && echo vulkan-intel
     (( AMD_GPU )) && echo vulkan-radeon
-    if (( NVIDIA )) && [[ $NVIDIA_FAMILY == open ]]; then
-        echo nvidia-open-dkms nvidia-utils libva-nvidia-driver
-    fi
-    (( IS_LAPTOP )) && echo tlp tlp-pd upower brightnessctl bolt
     return 0
-}
-
-# AUR packages implied by the hardware.
-hw_aur_packages() {
-    if (( NVIDIA )) && [[ $NVIDIA_FAMILY == legacy580 ]]; then
-        echo nvidia-580xx-dkms nvidia-580xx-utils
-    fi
-    return 0
-}
-
-# Kernel module for early KMS in the initramfs (the GPU that drives the panel).
-initramfs_gpu_module() {
-    case $IGPU_VENDOR in
-        intel) echo "$IGPU_DRIVER" ;;
-        amd)   echo amdgpu ;;
-        *)     echo '' ;;
-    esac
 }

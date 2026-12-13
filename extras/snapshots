@@ -1,21 +1,20 @@
 #!/usr/bin/env bash
-# snapshots: small fuzzel menu for snapper/Limine snapshots.
+# snapshots: small fuzzel menu for snapper snapshots (GRUB + grub-btrfs setup).
 # Replacement for ~/scripts/apps/snapshots-timeshift.
-#   - List:    snapper list in a terminal
-#   - Create:  manual snapshot with a description
-#   - Restore: restore the currently booted snapshot (boot it from the Limine
-#              "Snapshots" menu first), via limine-snapper-restore
+#   - List:     snapper list in a terminal
+#   - Create:   manual snapshot with a description (grub-btrfsd adds it to the boot menu)
+#   - Rollback: make a snapshot the new root (boot it from GRUB's snapshots menu first)
 set -euo pipefail
 font="Hack:style=Bold:size=16"
 menu() { fuzzel --dmenu --lines 4 --font "$font" "$@"; }
 term() { foot --app-id snapshots --title snapshots "$@"; }
 
-choice=$(printf '%s\n' List Create Restore | menu --prompt "Snapshots: ") || exit 0
+choice=$(printf '%s\n' List Create Rollback | menu --prompt "Snapshots: ") || exit 0
 case $choice in
     List)    term sh -c 'snapper -c root list; printf "\nPress Enter to close"; read -r _' ;;
     Create)
         desc=$(menu --prompt "Description: " </dev/null) || exit 0
         [[ -n $desc ]] || exit 0
-        term sh -c "sudo snapper -c root create -d \"$desc\" && sudo limine-snapper-sync; printf '\nPress Enter to close'; read -r _" ;;
-    Restore) term sh -c 'sudo limine-snapper-restore; printf "\nPress Enter to close"; read -r _' ;;
+        term sh -c "sudo snapper -c root create -d \"$desc\"; printf '\nPress Enter to close'; read -r _" ;;
+    Rollback) term sh -c 'sudo arch-setup-rollback; printf "\nPress Enter to close"; read -r _' ;;
 esac

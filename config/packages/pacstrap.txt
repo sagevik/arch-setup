@@ -1,4 +1,4 @@
-# Installed by pacstrap (phase B). Microcode is added from hardware detection.
-base base-devel linux linux-headers linux-zen linux-zen-headers linux-firmware
-mkinitcpio btrfs-progs cryptsetup dosfstools efibootmgr limine
-sudo zsh git vim nano curl openssh networkmanager terminus-font
+# Installed by pacstrap. Microcode is added from hardware detection.
+base linux linux-zen linux-firmware mkinitcpio
+btrfs-progs dosfstools efibootmgr grub
+sudo zsh git vim nano networkmanager terminus-font
