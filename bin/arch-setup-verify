@@ -62,6 +62,11 @@ systemctl is-enabled getty@tty1.service >/dev/null 2>&1 && ok "tty1 login prompt
 if (( ! SYSTEM )); then
     sec "Session (run inside Mango)"
     [[ ${XDG_CURRENT_DESKTOP-} == mango ]] && ok "XDG_CURRENT_DESKTOP=mango" || wrn "not running inside the Mango session"
+    if mpid=$(pgrep -u "$USER" -x mango | head -n1) && [[ -n $mpid ]]; then
+        [[ $(readlink "/proc/$mpid/fd/1") == /dev/tty* ]] \
+            && bad "mango stdout is a TTY: launcher-started TUI scripts won't open a terminal (update mango-session)" \
+            || ok "mango detached from the TTY (output in journalctl -b -t mango)"
+    fi
     systemctl --user is-active --quiet pipewire.socket && ok "pipewire socket active" || wrn "pipewire socket not active"
     [[ -d ~/dots/.git ]] && ok "dotfiles cloned in ~/dots" || bad "no dotfiles in ~/dots"
     [[ -L ~/.config/mango || -L ~/.config/mango/config.conf ]] && ok "mango config stowed" || wrn "mango config in ~/.config is not a stow link"

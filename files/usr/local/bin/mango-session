@@ -36,7 +36,12 @@ fi
     done
 ) &
 
-mango
+# Detach Mango from the TTY. Otherwise everything it launches (fuzzel and the
+# apps/scripts started from it) inherits /dev/tty1 as stdin/stdout/stderr, so
+# `[ -t 1 ]` is true in a launcher-started script and TUI apps end up on the
+# hidden console instead of opening a terminal. stdout/stderr go to the
+# journal instead: journalctl -b -t mango
+systemd-cat --identifier=mango mango </dev/null
 status=$?
-(( status == 0 )) || printf 'Mango exited with status %d. Run mango-session to start it again.\n' "$status"
+(( status == 0 )) || printf 'Mango exited with status %d. Log: journalctl -b -t mango. Run mango-session to start it again.\n' "$status"
 exit "$status"
