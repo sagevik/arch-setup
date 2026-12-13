@@ -6,7 +6,7 @@
 # Inside the ISO the repo is shared read-only via 9p:
 #   mkdir /root/arch-setup && mount -t 9p -o trans=virtio,ro archsetup /root/arch-setup
 #   cp -a /root/arch-setup /root/src && cd /root/src && ./install.sh --host vmtest
-# (or git clone it from Codeberg once it is pushed).
+# (or git clone https://github.com/sagevik/arch-setup.git).
 # Needs: qemu-full (or qemu-desktop) and edk2-ovmf on the host.
 set -euo pipefail
 

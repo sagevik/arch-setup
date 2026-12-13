@@ -7,7 +7,7 @@ Go tools (marks, mango-ctl) built from `~/Develop`, drift (Rust) from `~/Develop
 
 ```sh
 iwctl                                   # station wlan0 connect <SSID>  (or plug in Ethernet)
-git clone https://codeberg.org/sagevik/arch-setup.git
+git clone https://github.com/sagevik/arch-setup.git
 cd arch-setup
 ./install.sh --dry-run                  # optional: show the plan, change nothing
 ./install.sh

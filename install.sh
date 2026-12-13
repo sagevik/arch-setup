@@ -2,7 +2,7 @@
 # arch-setup installer: run from the Arch ISO.
 #
 #   iwctl                          # connect to Wi-Fi (or plug in Ethernet)
-#   git clone <this repo> && cd arch-setup && ./install.sh
+#   git clone https://github.com/sagevik/arch-setup.git && cd arch-setup && ./install.sh
 #
 # Asks everything up front, then runs unattended:
 #   A  disk     partition + btrfs (fresh) or replace system subvolumes (reinstall)
