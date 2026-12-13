@@ -17,7 +17,7 @@ sec() { printf '\n\e[1m%s\e[0m\n' "$*"; }
 asroot() { if [[ $EUID -eq 0 ]]; then "$@"; else sudo "$@"; fi; }
 
 sec "Boot"
-efibootmgr 2>/dev/null | grep -q 'GRUB' && ok "GRUB boot entry in NVRAM" || wrn "no GRUB NVRAM entry (fallback EFI/BOOT/BOOTX64.EFI is used)"
+grep -q 'GRUB' <<<"$(efibootmgr 2>/dev/null)" && ok "GRUB boot entry in NVRAM" || wrn "no GRUB NVRAM entry (fallback EFI/BOOT/BOOTX64.EFI is used)"
 asroot test -f /efi/EFI/BOOT/BOOTX64.EFI && ok "fallback bootloader on ESP" || wrn "no fallback bootloader on ESP"
 if [[ -f /boot/grub/grub.cfg ]]; then
     ok "grub.cfg present"
@@ -52,7 +52,7 @@ for u in NetworkManager systemd-timesyncd bluetooth ufw avahi-daemon cups.socket
     systemctl is-enabled "$u" >/dev/null 2>&1 && ok "enabled: $u" || wrn "not enabled: $u"
 done
 pacman -Qq yay >/dev/null 2>&1 && ok "yay installed (no AUR packages yet)" || wrn "yay not installed"
-asroot ufw status 2>/dev/null | grep -q 'Status: active' && ok "firewall active" || wrn "firewall not active"
+grep -q 'Status: active' <<<"$(asroot ufw status 2>/dev/null)" && ok "firewall active" || wrn "firewall not active"
 if [[ -r /sys/class/power_supply/BAT0/charge_control_end_threshold ]]; then
     s=$(cat /sys/class/power_supply/BAT0/charge_control_start_threshold 2>/dev/null || echo ?)
     e=$(cat /sys/class/power_supply/BAT0/charge_control_end_threshold)
@@ -61,7 +61,7 @@ fi
 systemctl is-enabled getty@tty1.service >/dev/null 2>&1 && ok "tty1 login prompt" || wrn "getty@tty1 not enabled"
 [[ -e /etc/systemd/system/getty@tty1.service.d/autologin.conf ]] && wrn "autologin is configured" || ok "no autologin (login with username + password)"
 
-if lspci -d 10de: 2>/dev/null | grep -qE 'VGA|3D'; then
+if grep -qE 'VGA|3D' <<<"$(lspci -d 10de: 2>/dev/null)"; then
     sec "NVIDIA"
     if pacman -Qq nvidia-open-dkms >/dev/null 2>&1; then
         ok "nvidia-open-dkms $(pacman -Q nvidia-open-dkms | cut -d' ' -f2)"
@@ -72,8 +72,11 @@ if lspci -d 10de: 2>/dev/null | grep -qE 'VGA|3D'; then
             grep -F ", $kv," <<<"$dk" | grep -q ': installed' && ok "DKMS module built for $kv" \
                 || bad "DKMS module missing for $kv (logs: /var/log/arch-setup/nvidia-dkms-*, rebuild: sudo dkms autoinstall)"
         done
-        lsmod | grep -q '^nvidia ' && ok "nvidia module loaded" || bad "nvidia module not loaded"
-        lsmod | grep -q '^nouveau ' && bad "nouveau loaded" || ok "nouveau not loaded"
+        # /sys/module, not `lsmod | grep -q`: under pipefail grep -q exiting early
+        # kills lsmod with SIGPIPE and the check reports a loaded module as missing.
+        [[ -d /sys/module/nvidia ]] && ok "nvidia module loaded" || bad "nvidia module not loaded"
+        [[ -d /sys/module/nvidia_drm ]] && ok "nvidia_drm loaded (modeset=$(cat /sys/module/nvidia_drm/parameters/modeset 2>/dev/null))" || bad "nvidia_drm not loaded"
+        [[ -d /sys/module/nouveau ]] && bad "nouveau loaded" || ok "nouveau not loaded"
         grep -qw kms /etc/mkinitcpio.conf && wrn "kms hook still in mkinitcpio.conf (nouveau in initramfs)" || ok "no kms hook in initramfs"
         for p in /proc/driver/nvidia/gpus/*/power; do
             [[ -r $p ]] || continue
@@ -106,7 +109,7 @@ if (( ! SYSTEM )); then
     [[ -d ~/Pictures/wallpapers ]] && ok "wallpapers in ~/Pictures/wallpapers" || bad "no ~/Pictures/wallpapers"
     [[ -e ~/Pictures/wallpapers/.current ]] || wrn "wallpapers/.current missing (swaybg autostart uses it)"
     if command -v rustup >/dev/null 2>&1; then
-        rustup default 2>/dev/null | grep -q '^stable' && ok "rust: default toolchain stable" || bad "rust: no stable default (rustup default stable)"
+        grep -q '^stable' <<<"$(rustup default 2>/dev/null)" && ok "rust: default toolchain stable" || bad "rust: no stable default (rustup default stable)"
     fi
     [[ -x ~/.cargo/bin/drift ]] && ok "drift installed in ~/.cargo/bin" || bad "drift missing (cd ~/Develop/github/drift && cargo install --locked --path .)"
     command -v yt-dlp >/dev/null && command -v mpv >/dev/null && ok "mpv + yt-dlp present (drift)" || bad "mpv or yt-dlp missing (drift needs both)"

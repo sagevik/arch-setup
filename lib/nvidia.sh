@@ -30,7 +30,7 @@ installed_kvers() {
 }
 
 nvidia_dkms_ok() {   # nvidia_dkms_ok KVER
-    dkms status nvidia 2>/dev/null | grep -F ", $1," | grep -q ': installed'
+    grep -F ", $1," <<<"$(dkms status nvidia 2>/dev/null)" | grep -q ': installed'
 }
 
 # Check the DKMS module for every kernel. A kernel that is missing gets one

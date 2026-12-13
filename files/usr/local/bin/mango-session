@@ -5,21 +5,29 @@
 # ~/.config/zsh/.zprofile is already exported.
 #
 # Hybrid iGPU + NVIDIA laptops (/dev/dri/igpu, /dev/dri/dgpu from
-# /etc/udev/rules.d/61-arch-setup-gpu.rules):
-#   - Nothing connected to an NVIDIA output at login: Mango uses the iGPU only
-#     and NVIDIA's EGL vendor is hidden from the session, so the dGPU can power
-#     off. Run an app on it with `gpu-run <app>` (also `prime-run`).
-#   - A display on an NVIDIA-wired output at login (e.g. HDMI on some models):
-#     both GPUs go to Mango; the dGPU then stays awake while Mango runs.
-#     Plugging such a display in later needs a re-login.
-#   - WLR_DRM_DEVICES already set (e.g. in .zprofile): left alone.
+# /etc/udev/rules.d/61-arch-setup-gpu.rules). The iGPU is always listed first,
+# so it renders and drives the panel.
+#   - The dGPU has its own outputs (ports wired to NVIDIA, e.g. HDMI/USB-C/dock
+#     on the P1 Gen 3): both GPUs go to Mango from the start, so a display
+#     plugged in later works without re-login. NVIDIA EGL stays visible
+#     (Mango needs it to drive those outputs).
+#   - The dGPU has no outputs (render-only): iGPU only, and NVIDIA's EGL vendor
+#     is hidden from the session so the dGPU can power off. Run an app on it
+#     with `gpu-run <app>` (also `prime-run`).
+#   - WLR_DRM_DEVICES already set (e.g. in .zprofile): left alone. Battery
+#     first on a wired machine: export WLR_DRM_DEVICES=/dev/dri/igpu
+#     (external displays on NVIDIA ports then don't work).
 set -u
 
 igpu=/dev/dri/igpu dgpu=/dev/dri/dgpu
 if [[ -z ${WLR_DRM_DEVICES-} && -e $igpu && -e $dgpu \
       && $(readlink -f "$igpu") != "$(readlink -f "$dgpu")" ]]; then
     dcard=$(basename "$(readlink -f "$dgpu")")
-    if grep -qx connected /sys/class/drm/"$dcard"-*/status 2>/dev/null; then
+    outputs=0
+    for c in /sys/class/drm/"$dcard"-*; do
+        [[ -e $c/status && $c != *Writeback* ]] && outputs=$((outputs + 1))
+    done
+    if (( outputs > 0 )); then
         export WLR_DRM_DEVICES="$igpu:$dgpu"
     else
         export WLR_DRM_DEVICES="$igpu"
