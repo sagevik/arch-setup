@@ -33,27 +33,28 @@ nvidia_dkms_ok() {   # nvidia_dkms_ok KVER
     grep -F ", $1," <<<"$(dkms status nvidia 2>/dev/null)" | grep -q ': installed'
 }
 
-# Check the DKMS module for every kernel. A kernel that is missing gets one
-# explicit retry (dkms autoinstall -k, what fixed it by hand). Logs go to
-# /var/log/arch-setup/nvidia-dkms-*; anything still missing is handed to the
-# post-install script.
+# Check the DKMS module for every kernel. No retry during the install: a
+# kernel without the module is handed to the post-install script, which offers
+# the build (dkms autoinstall -k per kernel) on first login. Build logs from
+# the install go to /var/log/arch-setup/nvidia-dkms-*.
 nvidia_check_dkms() {
     local kver failed=() logdir=/var/log/arch-setup f
     mkdir -p "$logdir"
     for kver in $(installed_kvers); do
         if nvidia_dkms_ok "$kver"; then log "nvidia DKMS module: $kver OK"; continue; fi
-        warn "nvidia DKMS module not built for $kver, retrying: dkms autoinstall -k $kver"
-        dkms autoinstall -k "$kver" >"$logdir/nvidia-dkms-autoinstall-$kver.log" 2>&1 || true
-        for f in /var/lib/dkms/nvidia/*/build/make.log /var/lib/dkms/nvidia/*/"$kver"/*/log/make.log; do
-            [[ -f $f ]] && cp "$f" "$logdir/nvidia-dkms-make-$kver.log"
-        done
-        if nvidia_dkms_ok "$kver"; then
-            log "nvidia DKMS module: $kver OK after retry"
-        else
-            failed+=("$kver")
-            warn "nvidia DKMS module still missing for $kver (logs: $logdir/nvidia-dkms-*-$kver.log)"
-        fi
+        failed+=("$kver")
+        warn "nvidia DKMS module not built for $kver (offered again on first login)"
     done
+    if (( ${#failed[@]} )); then
+        for f in /var/lib/dkms/nvidia/*/build/make.log; do
+            [[ -f $f ]] && cp "$f" "$logdir/nvidia-dkms-make.log"
+        done
+        for kver in "${failed[@]}"; do
+            for f in /var/lib/dkms/nvidia/*/"$kver"/*/log/make.log; do
+                [[ -f $f ]] && cp "$f" "$logdir/nvidia-dkms-make-$kver.log"
+            done
+        done
+    fi
     dkms status >"$logdir/nvidia-dkms-status.txt" 2>&1 || true
     (( ${#failed[@]} )) || return 0
     local hdrs=() k
