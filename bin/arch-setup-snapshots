@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# arch-setup-snapshots: manage the root snapshots (snapper config "root").
+#
+#   arch-setup-snapshots [list]            snapshots, pacman pre/post pairs as one line
+#   arch-setup-snapshots keep N [-y]       keep the newest N pacman pairs, delete older ones
+#   arch-setup-snapshots delete N|A-B ...  delete snapshots (a pair partner is included)
+#   arch-setup-snapshots create [TEXT]     manual snapshot, kept until you delete it
+#   arch-setup-snapshots limit [N]         show / set the automatic limit (daily cleanup)
+#   arch-setup-snapshots space             disk usage
+#
+# Never deleted: the snapshot you are booted into, and (unless named in
+# `delete`) the "arch-setup baseline" snapshot. `keep` only touches automatic
+# snapshots (snap-pac pairs, cleanup=number); manual ones (`create`) stay.
+# Every snapshot is a complete btrfs snapshot: deleting old ones never affects
+# newer ones. Restore: boot one from the GRUB menu, then sudo arch-setup-rollback.
+set -uo pipefail
+[[ $EUID -eq 0 ]] || exec sudo "$0" "$@"
+
+CFG=root SNAPDIR=${ARCH_SETUP_SNAPDIR:-/.snapshots}
+b=$'\e[1m' d=$'\e[2m' y=$'\e[33m' r=$'\e[31m' g=$'\e[32m' n=$'\e[0m'
+[[ -t 1 ]] || b='' d='' y='' r='' g='' n=''
+
+die() { echo "${r}$*${n}" >&2; exit 1; }
+booted=$(grep -oE 'subvol=/?@snapshots/[0-9]+/snapshot' /proc/cmdline | grep -oE '[0-9]+' | head -n1 || true)
+
+# Load metadata from /.snapshots/*/info.xml into arrays indexed by number.
+declare -A TYPE PRE DATE DESC CLEAN POST
+NUMS=()
+load() {
+    local f num x
+    for f in "$SNAPDIR"/*/info.xml; do
+        [[ -r $f ]] || continue
+        x=$(tr -d '\n' <"$f")
+        num=$(sed -nE 's|.*<num>([0-9]+)</num>.*|\1|p' <<<"$x")
+        [[ -n $num ]] || continue
+        NUMS+=("$num")
+        TYPE[$num]=$(sed -nE 's|.*<type>([^<]*)</type>.*|\1|p' <<<"$x")
+        PRE[$num]=$(sed -nE 's|.*<pre_num>([0-9]+)</pre_num>.*|\1|p' <<<"$x")
+        DATE[$num]=$(sed -nE 's|.*<date>([^<]*)</date>.*|\1|p' <<<"$x")
+        DESC[$num]=$(sed -nE 's|.*<description>([^<]*)</description>.*|\1|p' <<<"$x")
+        CLEAN[$num]=$(sed -nE 's|.*<cleanup>([^<]*)</cleanup>.*|\1|p' <<<"$x")
+    done
+    mapfile -t NUMS < <(printf '%s\n' "${NUMS[@]}" | sort -n)
+    for num in "${NUMS[@]}"; do
+        [[ ${TYPE[$num]} == post && -n ${PRE[$num]} ]] && POST[${PRE[$num]}]=$num
+    done
+    return 0
+}
+
+is_baseline() { [[ ${DESC[$1]-} == "arch-setup baseline" ]]; }
+local_date()  { date -d "${1} UTC" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "$1"; }
+unesc()       { sed 's/&amp;/\&/g; s/&lt;/</g; s/&gt;/>/g; s/&quot;/"/g; s/&apos;/'"'"'/g' <<<"$1"; }
+
+# Groups: a pre and its post are one unit, keyed by the pre number.
+group_of() {   # group_of NUM -> "pre post" or "num"
+    local x=$1
+    if [[ ${TYPE[$x]-} == post && -n ${PRE[$x]} && -n ${TYPE[${PRE[$x]}]-} ]]; then x=${PRE[$x]}; fi
+    if [[ ${TYPE[$x]-} == pre && -n ${POST[$x]-} ]]; then echo "$x ${POST[$x]}"; else echo "$x"; fi
+}
+
+show_line() {   # show_line KEY
+    local k=$1 p=${POST[$1]-} tag='' what
+    is_baseline "$k" && tag+=" ${g}[baseline]${n}"
+    [[ $k == "$booted" || ( -n $p && $p == "$booted" ) ]] && tag+=" ${y}[booted]${n}"
+    [[ -z ${CLEAN[$k]} ]] && ! is_baseline "$k" && tag+=" ${d}[manual]${n}"
+    if [[ ${TYPE[$k]} == pre ]]; then
+        what="$(unesc "${DESC[$k]}")"
+        [[ -n $p && -n ${DESC[$p]} ]] && what+="  ${d}-> $(unesc "${DESC[$p]}")${n}"
+        printf '%s%5s%s %-6s %s  %s%s\n' "$b" "$k${p:+/$p}" "$n" pair "$(local_date "${DATE[$k]}")" "$what" "$tag"
+    else
+        printf '%s%5s%s %-6s %s  %s%s\n' "$b" "$k" "$n" "${TYPE[$k]}" "$(local_date "${DATE[$k]}")" "$(unesc "${DESC[$k]}")" "$tag"
+    fi
+}
+
+keys() {   # one key per group, oldest first
+    local x
+    for x in "${NUMS[@]}"; do
+        [[ $x == 0 ]] && continue
+        [[ ${TYPE[$x]} == post && -n ${PRE[$x]} && -n ${TYPE[${PRE[$x]}]-} ]] && continue
+        echo "$x"
+    done
+}
+
+cmd_list() {
+    load
+    local k c=0
+    printf '%s  num   type   date              description%s\n' "$b" "$n"
+    for k in $(keys); do show_line "$k"; c=$((c + 1)); done
+    echo
+    echo "$c entries (${#NUMS[@]} snapshots).  Automatic limit: $(get_limit)."
+    [[ -n $booted ]] && echo "${y}Booted into snapshot $booted.${n} Make it permanent: sudo arch-setup-rollback"
+}
+
+get_limit() {
+    snapper -c "$CFG" get-config 2>/dev/null | awk -F'│|\\|' '
+        { gsub(/ /,"",$1); gsub(/ /,"",$2) }
+        $1=="NUMBER_LIMIT" {a=$2} $1=="NUMBER_LIMIT_IMPORTANT" {i=$2}
+        END {printf "%s (important: %s)", a, i}'
+}
+
+confirm_delete() {   # confirm_delete YES NUM...
+    local yes=$1; shift
+    (( $# )) || { echo "Nothing to delete."; return 0; }
+    if (( ! yes )); then
+        read -r -p "Delete ${#@} snapshot(s)? [y/N] " a
+        [[ ${a,,} == y* ]] || { echo "Nothing deleted."; return 0; }
+    fi
+    snapper -c "$CFG" delete "$@" && echo "${g}Deleted: $*${n} (space is freed in the background)"
+}
+
+cmd_keep() {
+    local keepn=${1-} yes=0 k i=0 del=() shown=() grp ks=()
+    [[ ${2-} == -y ]] && yes=1
+    [[ $keepn =~ ^[0-9]+$ ]] || die "usage: arch-setup-snapshots keep N [-y]"
+    load
+    mapfile -t ks < <(keys | sort -rn)
+    for k in "${ks[@]}"; do
+        [[ ${CLEAN[$k]} == number ]] || continue          # automatic (snap-pac) only
+        is_baseline "$k" && continue
+        [[ $k == "$booted" || ${POST[$k]-} == "$booted" ]] && continue
+        i=$((i + 1)); (( i <= keepn )) && continue
+        read -r -a grp <<<"$(group_of "$k")"
+        del+=("${grp[@]}"); shown+=("$k")
+    done
+    if (( ${#shown[@]} == 0 )); then echo "Only $i automatic pair(s); nothing to delete."; return 0; fi
+    echo "Keeping the newest $keepn automatic pair(s). To delete:"
+    for k in $(printf '%s\n' "${shown[@]}" | sort -n); do show_line "$k"; done
+    echo
+    mapfile -t del < <(printf '%s\n' "${del[@]}" | sort -n)
+    confirm_delete "$yes" "${del[@]}"
+}
+
+cmd_delete() {
+    (( $# )) || die "usage: arch-setup-snapshots delete N|A-B ..."
+    load
+    local a x lo hi del=() grp
+    for a in "$@"; do
+        if [[ $a =~ ^([0-9]+)-([0-9]+)$ ]]; then lo=${BASH_REMATCH[1]} hi=${BASH_REMATCH[2]}
+        elif [[ $a =~ ^[0-9]+$ ]]; then lo=$a hi=$a
+        else die "not a snapshot number or range: $a"; fi
+        for x in "${NUMS[@]}"; do
+            (( x >= lo && x <= hi && x != 0 )) || continue
+            read -r -a grp <<<"$(group_of "$x")"
+            del+=("${grp[@]}")
+        done
+    done
+    mapfile -t del < <(printf '%s\n' "${del[@]}" | sort -nu)
+    (( ${#del[@]} )) || { echo "No such snapshots."; return 0; }
+    for x in "${del[@]}"; do
+        [[ $x == "$booted" ]] && die "Snapshot $x is the one you are booted into. Make it permanent (arch-setup-rollback) or reboot first."
+    done
+    echo "To delete:"
+    local shown=()
+    for x in "${del[@]}"; do read -r -a grp <<<"$(group_of "$x")"; shown+=("${grp[0]}"); done
+    for x in $(printf '%s\n' "${shown[@]}" | sort -nu); do
+        show_line "$x"
+        is_baseline "$x" && echo "  ${y}This is the baseline from the first boot (the fresh install state).${n}"
+    done
+    echo
+    confirm_delete 0 "${del[@]}"
+}
+
+cmd_create() {
+    local text=${*:-manual snapshot}
+    local num
+    num=$(snapper -c "$CFG" create --print-number -d "$text") || die "snapper create failed"
+    echo "${g}Created snapshot $num${n}: $text (kept until deleted; shows in the GRUB menu)"
+}
+
+cmd_limit() {
+    if [[ -z ${1-} ]]; then echo "Automatic limit: $(get_limit) pacman snapshots, cleaned up daily."; return; fi
+    [[ $1 =~ ^[0-9]+$ && $1 -ge 1 ]] || die "usage: arch-setup-snapshots limit N"
+    snapper -c "$CFG" set-config "NUMBER_LIMIT=$1" "NUMBER_LIMIT_IMPORTANT=$1" || die "set-config failed"
+    echo "Limit set to $1. Applying now:"
+    snapper -c "$CFG" cleanup number && echo "${g}done${n}"
+}
+
+cmd_space() {
+    load
+    echo "Snapshots: ${#NUMS[@]}"
+    btrfs filesystem usage -H / 2>/dev/null | sed -n '1,/^Data/p' | grep -E 'Device size|Used|Free \(estimated\)'
+    echo "${d}Per-snapshot exclusive size needs btrfs quotas (not enabled); deleting the oldest frees the most in practice.${n}"
+}
+
+case ${1:-list} in
+    list|ls)        cmd_list ;;
+    keep)           shift; cmd_keep "$@" ;;
+    delete|rm)      shift; cmd_delete "$@" ;;
+    create|new)     shift; cmd_create "$@" ;;
+    limit)          shift; cmd_limit "$@" ;;
+    space|df)       cmd_space ;;
+    rollback)       shift; exec arch-setup-rollback "$@" ;;
+    -h|--help|help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *)              die "unknown command: $1 (see --help)" ;;
+esac

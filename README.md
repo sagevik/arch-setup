@@ -98,6 +98,6 @@ to `~/.local/state/arch-setup/post-install.log`. Install-time logs (DKMS
 
 ## Helpers
 
-`arch-setup-verify` (report), `arch-setup-post` (retry failed install items), `arch-setup-rollback`, `arch-setup-cleanup-old-root`,
+`arch-setup-verify` (report), `arch-setup-post` (retry failed install items), `arch-setup-snapshots` (list pacman pairs, `keep N`, `delete`, `create`, `limit`, `space`), `arch-setup-rollback`, `arch-setup-cleanup-old-root`,
 `arch-setup-printer` (adds the network printer);
 `extras/archupdate`, `extras/snapshots` (fuzzel menu); `tools/test-vm.sh <iso>` (QEMU test VM).
