@@ -107,17 +107,15 @@ read_list() {
 load_settings() {
     # shellcheck source=../config/settings.conf
     source "$ARCH_SETUP_ROOT/config/settings.conf"
+    # Installed system: username/hostname chosen during install.
+    if [[ -r $ARCH_SETUP_ROOT/state/install.env ]]; then
+        # shellcheck source=/dev/null
+        source "$ARCH_SETUP_ROOT/state/install.env"
+    fi
 }
 
-# Load per-host settings: config/hosts/<host>.conf, else default.conf.
-load_host() {
-    local host=$1 f="$ARCH_SETUP_ROOT/config/hosts/$1.conf"
-    [[ -f $f ]] || f="$ARCH_SETUP_ROOT/config/hosts/default.conf"
-    HOST_CONF=$f
-    # shellcheck source=/dev/null
-    source "$f"
-    HOSTNAME_SET=$host
-}
+valid_hostname() { [[ $1 =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]]; }
+valid_username() { [[ $1 =~ ^[a-z_][a-z0-9_-]{0,31}$ && $1 != root ]]; }
 
 in_chroot() { systemd-detect-virt --chroot >/dev/null 2>&1; }
 

@@ -5,7 +5,6 @@
 collect_repo_packages() {
     local g files=()
     for g in "${PACKAGE_GROUPS[@]}"; do files+=("$ARCH_SETUP_ROOT/config/packages/$g.txt"); done
-    for g in "${HOST_PACKAGE_FILES[@]}"; do files+=("$ARCH_SETUP_ROOT/config/packages/$g"); done
     { read_list "${files[@]}"; hw_packages | tr ' ' '\n'; } | sed '/^$/d' | sort -u
 }
 

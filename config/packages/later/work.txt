@@ -1,0 +1,2 @@
+# Work machine extras (was a per-host list). VPN client for GlobalProtect.
+globalprotect-openconnect

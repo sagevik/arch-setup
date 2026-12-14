@@ -40,6 +40,15 @@ user_rust() {
     }
 }
 
+# System files kept in the dotfiles (~/dots/system[_<host>]/etc/...), copied
+# to / as root:root 0644. Same tool as `sudo arch-setup-sysfiles` after edits.
+user_sysfiles() {
+    [[ -d /home/$USERNAME/dots/system || -d /home/$USERNAME/dots/system_$HOSTNAME_SET ]] || return 0
+    info "system files from dotfiles"
+    local args=(--user "$USERNAME"); (( DRY_RUN )) && args+=(--diff)
+    "$ARCH_SETUP_ROOT/bin/arch-setup-sysfiles" "${args[@]}" || warn "some system files from ~/dots/system were not installed"
+}
+
 # zsh plugins: run the dotfiles' own installer (~/.config/zsh/install_zsh_plugins*),
 # which clones the plugins into ~/.config/zsh/plugins. Runs after stow.
 user_zsh_plugins() {
@@ -219,7 +228,7 @@ stow_plan() {   # stow_plan DOTSDIR -> package names
     skip=" $(read_list "$ARCH_SETUP_ROOT/config/stow-skip.txt" | tr '\n' ' ') "
     for d in "$dots"/*/; do
         pkg=$(basename "$d")
-        [[ $skip == *" $pkg "* ]] && continue
+        [[ $skip == *" $pkg "* || $skip == *" ${pkg%_*} "* ]] && continue   # incl. host variants
         if [[ $pkg == *_* && -d $dots/${pkg%_*} ]]; then
             [[ ${pkg##*_} == "$HOSTNAME_SET" ]] && echo "$pkg"
             continue

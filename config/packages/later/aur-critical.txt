@@ -1,3 +1,0 @@
-# AUR packages the install cannot do without (boot menu snapshots).
-# The installer first checks whether they moved to the official repos.
-limine-mkinitcpio-hook limine-snapper-sync

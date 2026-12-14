@@ -30,14 +30,15 @@ source "$ARCH_SETUP_ROOT/lib/user.sh"
 RUN_DIR=/run/arch-setup
 STATE=$RUN_DIR/state
 LOG=$RUN_DIR/install.log
-MODE='' DISK='' HOSTNAME_SET='' USER_PASS='' OLD_ROOT='' GIT_TOKEN='' FS_UUID=''
+MODE='' DISK='' HOSTNAME_SET='' USERNAME='' USER_PASS='' OLD_ROOT='' GIT_TOKEN='' FS_UUID=''
 
 usage() {
     cat <<EOF
 Usage: ./install.sh [options]
   --mode fresh|reinstall  fresh wipes the disk; reinstall keeps @home (and @pkg)
   --disk /dev/X           target disk
-  --host NAME             hostname (known: ${KNOWN_HOSTS[*]})
+  --host NAME             hostname (otherwise asked)
+  --user NAME             username (otherwise asked)
   --dry-run               print the plan, change nothing
   -h, --help
 EOF
@@ -51,6 +52,7 @@ while (($#)); do
         --mode) MODE=$2; shift ;;
         --disk) DISK=$2; shift ;;
         --host) HOSTNAME_SET=$2; shift ;;
+        --user) USERNAME=$2; shift ;;
         --dry-run) DRY_RUN=1 ;;
         -h|--help) usage; exit 0 ;;
         *) usage; die "unknown option: $1" ;;
@@ -83,17 +85,17 @@ ask_questions() {
     fi
     [[ -b $DISK ]] || die "$DISK is not a block device."
 
-    if [[ -z $HOSTNAME_SET ]]; then
-        HOSTNAME_SET=$(choose "Hostname" "${KNOWN_HOSTS[@]}" other)
-        if [[ $HOSTNAME_SET == other ]]; then HOSTNAME_SET=$(ask "Hostname"); fi
-    fi
-    [[ $HOSTNAME_SET =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || die "Invalid hostname: $HOSTNAME_SET"
-    load_host "$HOSTNAME_SET"
+    # Hostname: also selects <pkg>_<hostname> dotfile variants when stowing.
+    while ! valid_hostname "$HOSTNAME_SET"; do
+        [[ -z $HOSTNAME_SET ]] || warn "Invalid hostname '$HOSTNAME_SET' (lowercase letters, digits, '-')"
+        HOSTNAME_SET=$(ask "Hostname")
+    done
 
     if [[ $MODE == reinstall ]]; then
         check_reinstall   # read-only checks, refuses if @home is missing
     fi
-    (( DRY_RUN )) || USER_PASS=$(ask_secret "Password for $USERNAME")
+    ask_username
+    (( DRY_RUN )) || USER_PASS=$(ask_secret "Password for $USERNAME (also set for root)")
 
     if repos_need_token && (( ! DRY_RUN )); then
         printf 'Some repos in config/repos.conf are private (e.g. scripts).\n' >&2
@@ -102,11 +104,31 @@ ask_questions() {
     fi
 }
 
+# Username. Reinstall: offer the existing home directories in @home, and keep
+# the owner's UID so the files in it stay owned by the new account.
+ask_username() {
+    local homes=() h
+    if [[ $MODE == reinstall ]]; then
+        mapfile -t homes < <(find "$TOP/@home" -mindepth 1 -maxdepth 1 -type d ! -name lost+found -printf '%f\n' | sort)
+    fi
+    if [[ -z $USERNAME && ${#homes[@]} -gt 0 ]]; then
+        USERNAME=$(choose "Username (existing homes in @home)" "${homes[@]}" other)
+        [[ $USERNAME == other ]] && USERNAME=''
+    fi
+    while ! valid_username "$USERNAME"; do
+        [[ -z $USERNAME ]] || warn "Invalid username '$USERNAME' (lowercase, start with a letter or _, max 32, not root)"
+        USERNAME=$(ask "Username")
+    done
+    for h in "${homes[@]}"; do
+        if [[ $h == "$USERNAME" ]]; then USER_UID=$(stat -c %u "$TOP/@home/$h"); fi
+    done
+}
+
 confirm() {
     info "Summary"
     log "mode:       $MODE"
     log "disk:       $DISK ($(lsblk -dno SIZE,MODEL "$DISK" | xargs))"
-    log "hostname:   $HOSTNAME_SET (host config: ${HOST_CONF##*/})"
+    log "hostname:   $HOSTNAME_SET (dotfiles: <pkg>_$HOSTNAME_SET used instead of <pkg> where present)"
     log "login:      tty1 prompt (username + password), then Mango"
     log "user:       $USERNAME (uid $USER_UID)"
     print_hw
@@ -126,6 +148,8 @@ write_install_env() {
     put "$MNT/opt/arch-setup/state/install.env" 600 <<EOF
 MODE=$MODE
 HOSTNAME_SET=$HOSTNAME_SET
+USERNAME=$USERNAME
+USER_UID=$USER_UID
 DISK=$DISK
 ESP_PART=$ESP_PART
 ROOT_PART=$ROOT_PART
@@ -145,7 +169,7 @@ main() {
         info "Dry run: disk plan"
         if [[ $MODE == fresh ]]; then disk_fresh; else disk_reinstall; fi
         info "Dry run: package and dotfile plan"
-        "$ARCH_SETUP_ROOT/setup.sh" --dry-run --plan --host "$HOSTNAME_SET"
+        "$ARCH_SETUP_ROOT/setup.sh" --dry-run --plan --host "$HOSTNAME_SET" --user "$USERNAME"
         teardown
         exit 0
     fi

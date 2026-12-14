@@ -15,12 +15,12 @@ for m in common hw disk base packages nvidia system boot user; do
     source "$ARCH_SETUP_ROOT/lib/$m.sh"
 done
 
-CHROOT=0 PLAN=0 ONLY='' HOST_ARG=''
+CHROOT=0 PLAN=0 ONLY='' HOST_ARG='' USER_ARG=''
 STEPS=(config packages nvidia groups files services boot dotfiles yay snapshots finish)
 
 usage() {
     cat <<EOF
-Usage: setup.sh [--chroot] [--only step1,step2] [--host NAME] [--dry-run] [--plan]
+Usage: setup.sh [--chroot] [--only step1,step2] [--host NAME] [--user NAME] [--dry-run] [--plan]
 Steps: ${STEPS[*]}
 EOF
 }
@@ -30,6 +30,7 @@ while (($#)); do
         --chroot) CHROOT=1 ;;
         --only) ONLY=$2; shift ;;
         --host) HOST_ARG=$2; shift ;;
+        --user) USER_ARG=$2; shift ;;
         --dry-run) DRY_RUN=1 ;;
         --plan) PLAN=1 DRY_RUN=1 ;;
         -h|--help) usage; exit 0 ;;
@@ -50,7 +51,8 @@ if [[ -f $STATE_DIR/install.env ]]; then
     source "$STATE_DIR/install.env"
 fi
 HOSTNAME_SET=${HOST_ARG:-${HOSTNAME_SET:-$(cat /etc/hostname 2>/dev/null || echo archlinux)}}
-load_host "$HOSTNAME_SET"
+USERNAME=${USER_ARG:-${USERNAME:-$(id -nu 1000 2>/dev/null || echo user)}}
+valid_username "$USERNAME" || die "Invalid username: $USERNAME"
 if [[ -f $STATE_DIR/hw.env ]]; then
     # shellcheck source=/dev/null
     source "$STATE_DIR/hw.env"
@@ -67,7 +69,7 @@ step_groups()    { configure_user_account; }
 step_files()     { install_static_files; }
 step_services()  { enable_services; }
 step_boot()      { setup_boot; }
-step_dotfiles()  { user_base_dirs; user_rust; setup_repos; user_zsh_plugins; user_xdg_dirs; user_wallpaper; }
+step_dotfiles()  { user_base_dirs; user_rust; setup_repos; user_sysfiles; user_zsh_plugins; user_xdg_dirs; user_wallpaper; }
 step_yay()       { install_yay; }
 step_snapshots() { setup_snapshots; }
 step_finish() {
@@ -79,7 +81,7 @@ step_finish() {
 }
 
 plan() {
-    info "Host: $HOSTNAME_SET (${HOST_CONF##*/})"
+    info "Host: $HOSTNAME_SET, user: $USERNAME"
     print_hw
     local pkgs=()
     mapfile -t pkgs < <(collect_repo_packages)

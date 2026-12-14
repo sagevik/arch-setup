@@ -13,7 +13,7 @@ cd arch-setup
 ./install.sh
 ```
 
-All questions come first (mode, disk, hostname, password). After a summary and
+All questions come first (mode, disk, hostname, username, password). Nothing personal is stored in the repo: the username and hostname are asked (or `--user`/`--host`), the password is never written to disk. After a summary and
 a typed confirmation it runs unattended. Reboot when it says Done.
 
 ## What it builds
@@ -65,11 +65,24 @@ Root gets the same password as the user, so emergency shells work.
 
 | File | |
 |---|---|
-| `config/settings.conf` | user, locale, ESP size, snapshot limit, GRUB timeout, package groups |
-| `config/hosts/<host>.conf` | console font, extra package lists (`default.conf` for unknown hosts) |
+| `config/settings.conf` | shell, groups, locale, console font (empty = auto from the panel), ESP size, snapshot limit, GRUB timeout, package groups |
 | `config/packages/*.txt` | installed groups; `later/` holds the parked ones |
 | `config/repos.conf` | repos to clone/build (dots, scripts, marks, mango-ctl, nvim, wallpapers, drift) |
 | `config/stow-skip.txt` | dotfile packages never stowed |
+
+Dotfiles: every top-level directory in `~/dots` is a stow package. If
+`<pkg>_<hostname>` exists for this machine's hostname, it is stowed instead of
+`<pkg>`; `<pkg>_<otherhost>` is skipped. Directories with no base `<pkg>` are
+stowed as they are.
+
+## System files from the dotfiles
+
+Files that belong under `/etc` but are part of your personal setup (e.g. LibreWolf
+policies) live in the dots repo under `system/`, mirroring their path:
+`~/dots/system/etc/librewolf/policies/policies.json` -> `/etc/librewolf/policies/policies.json`.
+`system_<hostname>/` adds host-specific ones. They are never stowed; the installer
+copies them (root:root, 0644) after cloning the dots. After editing:
+`sudo arch-setup-sysfiles` (`--diff` shows pending changes). Only `/etc` paths.
 
 ## When something fails during installation
 

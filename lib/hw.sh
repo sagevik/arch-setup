@@ -46,6 +46,16 @@ detect_hw() {
         fi
     fi
 
+    # Built-in panel resolution -> console font (unless set in settings.conf).
+    PANEL_RES='' ; local m
+    for m in /sys/class/drm/card*-eDP-*/modes /sys/class/drm/card*-LVDS-*/modes; do
+        [[ -s $m ]] && { PANEL_RES=$(head -n1 "$m"); break; }
+    done
+    if [[ -z ${CONSOLE_FONT-} ]]; then
+        CONSOLE_FONT=ter-v24b
+        [[ $PANEL_RES =~ x([0-9]+) ]] && (( BASH_REMATCH[1] >= 2160 )) && CONSOLE_FONT=ter-v32b
+    fi
+
     IS_LAPTOP=0
     case $(cat /sys/class/dmi/id/chassis_type 2>/dev/null || echo 0) in
         8|9|10|11|14|30|31|32) IS_LAPTOP=1 ;;
@@ -68,6 +78,8 @@ NVIDIA_FAMILY=$NVIDIA_FAMILY
 NVIDIA_GEN=$NVIDIA_GEN
 VIRT_GPU=$VIRT_GPU
 IS_LAPTOP=$IS_LAPTOP
+PANEL_RES=$PANEL_RES
+CONSOLE_FONT=$CONSOLE_FONT
 HAS_BATTERY=$HAS_BATTERY
 PRODUCT="$prod"
 EOF

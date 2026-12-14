@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# arch-setup-sysfiles: install system files kept in the dotfiles repo.
+#
+# Files under ~/dots/system/ mirror their place in /, e.g.
+#   ~/dots/system/etc/librewolf/policies/policies.json -> /etc/librewolf/policies/policies.json
+# ~/dots/system_<hostname>/ is applied after it (host-specific additions/overrides).
+# Files are copied (root:root, 0644), not symlinked: a root-read config must not
+# be writable by the user account. Only paths under /etc are accepted.
+# The `system` dirs are never stowed (config/stow-skip.txt).
+#
+#   sudo arch-setup-sysfiles            apply (after editing files in ~/dots/system)
+#   arch-setup-sysfiles --diff          show what differs, change nothing
+#   arch-setup-sysfiles --user NAME     dotfiles of NAME (default: $SUDO_USER, else 1000)
+set -uo pipefail
+
+user=${SUDO_USER:-} show=0
+while (( $# )); do
+    case $1 in
+        --diff) show=1 ;;
+        --user) user=$2; shift ;;
+        -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+        *) echo "unknown option: $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+[[ -n $user ]] || user=$(id -nu 1000 2>/dev/null) || { echo "no user given" >&2; exit 2; }
+home=$(getent passwd "$user" | cut -d: -f6)
+host=$(cat /etc/hostname 2>/dev/null || hostname)
+(( show )) || [[ $EUID -eq 0 ]] || { echo "run with sudo (or --diff)" >&2; exit 1; }
+
+rc=0 n=0
+for src in "$home/dots/system" "$home/dots/system_$host"; do
+    [[ -d $src ]] || continue
+    while IFS= read -r -d '' f; do
+        rel=${f#"$src"/}
+        if [[ $rel != etc/* ]]; then
+            echo "skip $rel: only files under /etc are installed" >&2; rc=1; continue
+        fi
+        dst=/$rel
+        if cmp -s "$f" "$dst"; then continue; fi
+        if (( show )); then
+            echo "==> $dst"; diff -u "$dst" "$f" 2>/dev/null || [[ -e $dst ]] || echo "(new file)"
+        else
+            install -D -m 644 -o root -g root "$f" "$dst" && echo "installed $dst" || rc=1
+        fi
+        n=$((n + 1))
+    done < <(find "$src" -type f ! -path '*/.git/*' -print0 | sort -z)
+done
+(( n )) || echo "system files: nothing to do"
+exit "$rc"

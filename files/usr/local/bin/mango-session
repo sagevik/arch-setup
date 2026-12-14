@@ -8,7 +8,7 @@
 # /etc/udev/rules.d/61-arch-setup-gpu.rules). The iGPU is always listed first,
 # so it renders and drives the panel.
 #   - The dGPU has its own outputs (ports wired to NVIDIA, e.g. HDMI/USB-C/dock
-#     on the P1 Gen 3): both GPUs go to Mango from the start, so a display
+#     on some laptops): both GPUs go to Mango from the start, so a display
 #     plugged in later works without re-login. NVIDIA EGL stays visible
 #     (Mango needs it to drive those outputs).
 #   - The dGPU has no outputs (render-only): iGPU only, and NVIDIA's EGL vendor

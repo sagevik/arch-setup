@@ -42,6 +42,10 @@ for m in / /home /.snapshots /var/log /var/cache/pacman/pkg /efi; do
 done
 
 sec "System"
+if [[ -d ~/dots/system || -d ~/dots/system_$(cat /etc/hostname 2>/dev/null) ]]; then
+    sd=$(arch-setup-sysfiles --user "$USER" --diff 2>/dev/null | grep -c '^==> ')
+    (( sd == 0 )) && ok "system files from ~/dots/system installed" || wrn "$sd system file(s) differ from ~/dots/system (sudo arch-setup-sysfiles)"
+fi
 pend=$(find /var/lib/arch-setup/pending -maxdepth 1 -name '*.sh' 2>/dev/null | wc -l)
 (( pend == 0 )) && ok "nothing pending from the installation" || bad "$pend item(s) failed during installation: run arch-setup-post"
 failed=$(systemctl --failed --no-legend --plain | awk '{print $1}' | tr '\n' ' ')
