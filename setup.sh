@@ -72,7 +72,14 @@ step_boot()      { setup_boot; }
 step_dotfiles()  { user_base_dirs; user_rust; setup_repos; user_sysfiles; user_zsh_plugins; user_xdg_dirs; user_wallpaper; }
 step_yay()       { install_yay; }
 step_snapshots() { setup_snapshots; }
+# Optional groups are chosen after the first login (arch-setup-post item).
+offer_optional() {
+    compgen -G "$ARCH_SETUP_ROOT/config/packages/optional/*.txt" >/dev/null || return 0
+    pending_add optional-software "Optional software: choose groups to install (later: arch-setup-apps)" <<<"arch-setup-apps"
+}
+
 step_finish() {
+    offer_optional
     if (( CHROOT )); then
         run systemctl enable arch-setup-firstboot.service
     else
@@ -90,6 +97,10 @@ plan() {
     if nvidia_wanted; then
         info "NVIDIA driver${NVIDIA_GEN:+ ($NVIDIA_GEN)}"; nvidia_packages | tr '\n' ' '; echo
     fi
+    info "Optional groups (offered after the first login)"
+    local f; for f in "$ARCH_SETUP_ROOT"/config/packages/optional/*.txt; do
+        printf '  %-18s %s\n' "$(basename "$f" .txt)" "$(sed -n 's/^# title: //p' "$f")"
+    done
     info "Repositories"
     local line; while IFS= read -r line; do log "$line"; done < <(repo_lines)
     if [[ -d /home/$USERNAME/dots ]]; then

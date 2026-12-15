@@ -1,2 +1,0 @@
-# GNOME apps kept without the GNOME desktop
-nautilus sushi gvfs gvfs-mtp gvfs-smb gst-thumbnailers baobab gnome-disk-utility gnome-keyring

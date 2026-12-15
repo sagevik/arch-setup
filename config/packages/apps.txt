@@ -1,3 +1,4 @@
-librewolf chromium
-mpv mpv-mpris vlc vlc-plugin-ffmpeg vlc-plugin-x264 zathura zathura-pdf-poppler swayimg
-obs-studio handbrake keepassxc signal-desktop qalculate-gtk veracrypt
+# Apps behind keybinds and scripts (browser, web, media, image/pdf viewers, passwords)
+librewolf chromium signal-desktop
+mpv mpv-mpris yt-dlp ffmpeg swayimg zathura zathura-pdf-poppler
+keepassxc qalculate-gtk

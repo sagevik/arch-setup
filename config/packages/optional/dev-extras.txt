@@ -1,0 +1,3 @@
+# title: Dev extras
+# Database GUIs, PlatformIO udev rules, packaging and misc tools
+dbeaver sqlitebrowser platformio-core-udev namcap rpmextract symlinks tokei tidy websocat

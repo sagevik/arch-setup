@@ -1,2 +1,3 @@
-# Audio (as archinstall's PipeWire profile)
-pipewire pipewire-alsa pipewire-pulse pipewire-jack wireplumber
+# PipeWire (tuning lives in ~/dots); pavucontrol for the audiorouting keybind
+pipewire pipewire-alsa pipewire-pulse pipewire-jack wireplumber libpulse gst-plugin-pipewire
+pavucontrol

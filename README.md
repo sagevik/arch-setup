@@ -25,9 +25,9 @@ a typed confirmation it runs unattended. Reboot when it says Done.
 | Snapshots | snapper + snap-pac: pre/post pair around every pacman run, max 10. Kernels are inside `@`, so every snapshot boots its own kernel |
 | Kernels | linux + linux-zen, default (busybox) initramfs + overlayfs hook for snapshot boots |
 | Login | tty1 prompt (username + password) → Mango starts via `/etc/zsh/zlogin` |
-| Packages | all groups in `PACKAGE_GROUPS` (`config/packages/*.txt`): desktop, apps, dev (incl. go), audio production, virt, printing, ... + hardware (microcode, Intel media, TLP on laptops) |
-| Services | NetworkManager, bluetooth, ufw (+ libvirt and Syncthing LAN rules), avahi, CUPS, TLP (60/80 charge thresholds), libvirt, paccache, reflector |
-| User | XDG dirs (Desktop, Documents, Downloads, ...), `~/dots` stowed, Rust stable toolchain (`rustup default stable`), zsh plugins via `~/.config/zsh/install_zsh_plugins`, `~/scripts` (its `bin/` on PATH via `/etc/profile.d/arch-setup-path.sh`), marks + mango-ctl cloned to `~/Develop` and installed to `~/.local/bin`, drift built from `~/Develop/github/drift` into `~/.cargo/bin`, nvim config in `~/Develop/nvim` (linked to `~/.config/nvim`), wallpapers in `~/Pictures/wallpapers` (a random one copied to `.current` for the first boot), VM pool `~/temp/vm-images` |
+| Packages | base install = `PACKAGE_GROUPS` (`config/packages/*.txt`): system, the Mango session and everything its autostart/keybinds/scripts use (browser, screenshots, clipboard history, notes with zk, fuzzel, ...), dev tools, printing, Syncthing + hardware packages. Optional groups (`config/packages/optional/`: audio production, media tools, virtualization, dev/CLI/desktop extras, work VPN) are offered after the first login: `arch-setup-apps` |
+| Services | NetworkManager, bluetooth, ufw (+ Syncthing LAN and libvirt bridge rules), avahi, CUPS, TLP (60/80 charge thresholds), paccache, reflector; libvirt sockets come with the virtualization group |
+| User | XDG dirs (Desktop, Documents, Downloads, ...), `~/dots` stowed, Rust stable toolchain (`rustup default stable`), zsh plugins via `~/.config/zsh/install_zsh_plugins`, `~/scripts` (its `bin/` on PATH via `/etc/profile.d/arch-setup-path.sh`), marks + mango-ctl cloned to `~/Develop` and installed to `~/.local/bin`, drift built from `~/Develop/github/drift` into `~/.cargo/bin`, nvim config in `~/Develop/nvim` (linked to `~/.config/nvim`), wallpapers in `~/Pictures/wallpapers` (a random one copied to `.current` for the first boot) |
 | NVIDIA | Turing+ only: `nvidia-open-dkms nvidia-utils opencl-nvidia libva-nvidia-driver` + headers for each kernel + `pahole` (BTF, needed for the DKMS build); DKMS build checked per kernel (logs to `/var/log/arch-setup/nvidia-dkms-*` on failure); kms hook dropped, iGPU driver in `MODULES`; runtime D3 udev rule (+ `NVreg_DynamicPowerManagement=0x02` on Turing). Mango runs on the iGPU; both GPUs only when a display is on an NVIDIA output at login. `gpu-run`/`prime-run <app>` for offload. No lib32 (no multilib) |
 | AUR | yay, built from `aur.archlinux.org/yay.git` (no AUR packages yet) |
 
@@ -42,7 +42,7 @@ Root gets the same password as the user, so emergency shells work.
    On failure the target stays mounted and the log is copied to
    `/mnt/var/log/arch-setup/install-failed.log`. Resume with
    `arch-chroot /mnt /opt/arch-setup/setup.sh --chroot` (finished steps are skipped).
-3. **firstboot.sh (one-shot service)**: firewall, libvirt pool, baseline snapshot, report in `/var/log/arch-setup/firstboot.log`.
+3. **firstboot.sh (one-shot service)**: firewall, libvirt pool (only if libvirt is installed), baseline snapshot, report in `/var/log/arch-setup/firstboot.log`.
 
 `setup.sh` also re-applies the config on an installed system:
 `sudo /opt/arch-setup/setup.sh` or `sudo /opt/arch-setup/setup.sh --only dotfiles`.
@@ -98,6 +98,6 @@ to `~/.local/state/arch-setup/post-install.log`. Install-time logs (DKMS
 
 ## Helpers
 
-`arch-setup-verify` (report), `arch-setup-post` (retry failed install items), `arch-setup-snapshots` (list pacman pairs, `keep N`, `delete`, `create`, `limit`, `space`), `arch-setup-rollback`, `arch-setup-cleanup-old-root`,
+`arch-setup-verify` (report), `arch-setup-post` (retry failed install items), `arch-setup-snapshots` (list pacman pairs, `keep N`, `delete`, `create`, `limit`, `space`), `arch-setup-apps` (optional software groups), `arch-setup-vmpool` (libvirt pool), `arch-setup-rollback`, `arch-setup-cleanup-old-root`,
 `arch-setup-printer` (adds the network printer);
 `extras/archupdate`, `extras/snapshots` (fuzzel menu); `tools/test-vm.sh <iso>` (QEMU test VM).

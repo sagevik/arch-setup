@@ -1,6 +1,5 @@
 # AUR packages: a failed build only gives a warning.
 dragon-drop        # used by yazi
 jotta-cli
-pavucontrol-gtk3
 libpng12           # consumer unknown, removal candidate
 libxml2-so.2-compat  # consumer unknown, removal candidate

@@ -9,7 +9,7 @@ install_static_files() {
         mode=644; [[ -x $f ]] && mode=755
         run install -Dm "$mode" "$f" "$rel"
     done < <(find "$ARCH_SETUP_ROOT/files" -type f -print0)
-    for b in arch-setup-verify arch-setup-post arch-setup-sysfiles arch-setup-snapshots arch-setup-rollback arch-setup-cleanup-old-root arch-setup-printer; do
+    for b in arch-setup-verify arch-setup-post arch-setup-sysfiles arch-setup-snapshots arch-setup-apps arch-setup-vmpool arch-setup-rollback arch-setup-cleanup-old-root arch-setup-printer; do
         run ln -sf "$ARCH_SETUP_ROOT/bin/$b" "/usr/local/bin/$b"
     done
     # gpu-run is also available as prime-run (unless nvidia-prime provides it).
@@ -71,9 +71,9 @@ configure_user_account() {
 
 enable_services() {
     info "Enabling services"
+    # libvirt sockets are enabled by the optional virtualization group.
     local units=(NetworkManager.service systemd-timesyncd.service bluetooth.service ufw.service
-                 avahi-daemon.service cups.socket paccache.timer reflector.timer
-                 virtqemud.socket virtnetworkd.socket virtstoraged.socket virtnodedevd.socket)
+                 avahi-daemon.service cups.socket paccache.timer reflector.timer)
     (( IS_LAPTOP )) && units+=(tlp.service)
     local u
     for u in "${units[@]}"; do

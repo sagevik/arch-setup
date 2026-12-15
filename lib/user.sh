@@ -5,11 +5,7 @@
 # Base directories, before cloning (~/Develop holds the Go sources).
 user_base_dirs() {
     as_user 'mkdir -p "$HOME/Develop" "$HOME/.local/bin" "$HOME/temp"'
-    local vm="/home/$USERNAME/$VM_IMAGES_DIR"
-    if [[ ! -d $vm ]]; then
-        as_user "mkdir -p '$vm'"
-        run chattr +C "$vm"   # NOCOW for VM disk images; only takes effect while empty
-    fi
+    # The VM image dir (NOCOW) is created by arch-setup-vmpool (virtualization group).
 }
 
 # XDG user directories (Desktop, Documents, Downloads, ...). Runs after stow, so

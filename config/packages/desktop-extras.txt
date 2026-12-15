@@ -1,7 +1,0 @@
-# Mango desktop
-mangowm kanshi fuzzel foot quickshell swaybg hypridle hyprlock polkit-gnome
-cliphist wl-clipboard wl-mirror wlr-randr wdisplays wtype ydotool wev
-satty grim slurp libnotify playerctl zenity
-xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk xorg-xwayland
-xdg-utils xdg-user-dirs xdg-user-dirs-gtk desktop-file-utils
-qt5-wayland qt6-wayland qt6ct papirus-icon-theme gcr-4

@@ -1,0 +1,3 @@
+# title: CLI extras
+# fastfetch, inxi, newsboat, lynx, diskonaut
+fastfetch inxi newsboat lynx diskonaut

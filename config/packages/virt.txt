@@ -1,1 +1,0 @@
-qemu-full libvirt virt-manager dnsmasq podman distrobox

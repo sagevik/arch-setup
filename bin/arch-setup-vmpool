@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# arch-setup-vmpool: libvirt storage pool "default" in ~/temp/vm-images
+# (VM_IMAGES_DIR in settings.conf), created NOCOW, with the ACLs the qemu user
+# needs to reach it. Run by firstboot (if libvirt is installed) and by the
+# optional virtualization group.   sudo arch-setup-vmpool [USER]
+set -uo pipefail
+[[ $EUID -eq 0 ]] || exec sudo "$0" "$@"
+ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+# shellcheck source=../config/settings.conf
+source "$ROOT/config/settings.conf"
+user=${1:-${SUDO_USER:-$(id -nu 1000)}}
+home=$(getent passwd "$user" | cut -d: -f6)
+dir="$home/$VM_IMAGES_DIR"
+command -v virsh >/dev/null || { echo "libvirt is not installed" >&2; exit 1; }
+
+qemu_user() {
+    local u
+    u=$(sed -nE 's/^\s*user\s*=\s*"([^"]+)".*/\1/p' /etc/libvirt/qemu.conf 2>/dev/null | tail -n1)
+    [[ -n $u ]] && { echo "$u"; return; }
+    id libvirt-qemu >/dev/null 2>&1 && { echo libvirt-qemu; return; }
+    echo nobody
+}
+
+echo "libvirt storage pool 'default' -> $dir"
+if [[ ! -d $dir ]]; then
+    install -d -o "$user" -g "$user" "$dir"
+    chattr +C "$dir" 2>/dev/null || true   # NOCOW for VM images on btrfs
+fi
+qu=$(qemu_user)
+# Traverse-only access for the qemu user on the way to the pool directory.
+p=$dir
+while p=$(dirname "$p"); [[ $p != /home && $p != / ]]; do
+    setfacl -m "u:$qu:x" "$p"
+done
+setfacl -m "u:$qu:rwx" "$dir"
+
+v="virsh -c qemu:///system"
+if $v pool-info default >/dev/null 2>&1; then
+    target=$($v pool-dumpxml default | sed -nE 's|.*<path>(.*)</path>.*|\1|p' | head -n1)
+    [[ $target == "$dir" ]] && { echo "pool already set up"; exit 0; }
+    vols=$($v vol-list default 2>/dev/null | tail -n +3 | sed '/^$/d' | wc -l || echo 0)
+    if [[ -d $target && $vols -gt 0 ]]; then
+        echo "pool 'default' points to $target and has volumes: left unchanged" >&2
+        exit 0
+    fi
+    $v pool-destroy default >/dev/null 2>&1 || true
+    $v pool-undefine default
+fi
+$v pool-define-as default dir --target "$dir"
+$v pool-autostart default
+$v pool-start default

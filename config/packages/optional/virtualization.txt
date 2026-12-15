@@ -1,0 +1,3 @@
+# title: Virtualization
+# QEMU/libvirt + virt-manager, podman, distrobox (VM pool in ~/temp/vm-images)
+qemu-full libvirt virt-manager dnsmasq podman distrobox

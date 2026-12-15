@@ -36,50 +36,8 @@ firewall() {
     ufw --force enable
 }
 
-qemu_user() {
-    local u
-    u=$(sed -nE 's/^\s*user\s*=\s*"([^"]+)".*/\1/p' /etc/libvirt/qemu.conf 2>/dev/null | tail -n1)
-    [[ -n $u ]] && { echo "$u"; return; }
-    id libvirt-qemu >/dev/null 2>&1 && { echo libvirt-qemu; return; }
-    echo nobody
-}
-
-vm_pool() {
-    info "libvirt storage pool 'default' -> ~/$VM_IMAGES_DIR"
-    local dir="/home/$USERNAME/$VM_IMAGES_DIR" qu p
-    install -d -o "$USERNAME" -g "$USERNAME" "$dir"
-    qu=$(qemu_user)
-    # Traverse-only access for the qemu user on the way to the pool directory.
-    p=$dir
-    while p=$(dirname "$p"); [[ $p != /home && $p != / ]]; do
-        setfacl -m "u:$qu:x" "$p"
-    done
-    setfacl -m "u:$qu:rwx" "$dir"
-    local v="virsh -c qemu:///system"
-    if $v pool-info default >/dev/null 2>&1; then
-        local target vols
-        target=$($v pool-dumpxml default | sed -nE 's|.*<path>(.*)</path>.*|\1|p' | head -n1)
-        if [[ $target != "$dir" ]]; then
-            vols=$($v vol-list default 2>/dev/null | tail -n +3 | sed '/^$/d' | wc -l || echo 0)
-            if [[ ! -d $target || $vols -eq 0 ]]; then
-                $v pool-destroy default >/dev/null 2>&1 || true
-                $v pool-undefine default
-            else
-                warn "pool 'default' points to $target and has volumes: left unchanged"
-                return 0
-            fi
-        else
-            return 0
-        fi
-    fi
-    $v pool-define-as default dir --target "$dir"
-    $v pool-autostart default
-    $v pool-start default
-}
-
-
 if have ufw; then firewall || warn "firewall setup failed"; fi
-if have virsh; then vm_pool || warn "libvirt pool setup failed"; fi
+if have virsh; then "$ARCH_SETUP_ROOT/bin/arch-setup-vmpool" "$USERNAME" || warn "libvirt pool setup failed"; fi
 baseline_snapshot || warn "baseline snapshot failed"
 "$ARCH_SETUP_ROOT/bin/arch-setup-verify" --system || true
 touch /var/lib/arch-setup/firstboot.done
