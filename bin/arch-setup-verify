@@ -123,6 +123,7 @@ if (( ! SYSTEM )); then
     fi
     [[ -x ~/.cargo/bin/drift ]] && ok "drift installed in ~/.cargo/bin" || bad "drift missing (cd ~/Develop/github/drift && cargo install --locked --path .)"
     command -v yt-dlp >/dev/null && command -v mpv >/dev/null && ok "mpv + yt-dlp present (drift)" || bad "mpv or yt-dlp missing (drift needs both)"
+    [[ -x ~/.cargo/bin/zk-graph ]] && ok "zk-graph installed in ~/.cargo/bin" || bad "zk-graph missing (cd ~/Develop/zk-graph-view && cargo install --locked --path .)"
     for b in marks mango-ctl; do
         [[ -x ~/.local/bin/$b ]] && ok "$b installed in ~/.local/bin" || bad "$b missing (sources in ~/Develop/$b)"
     done

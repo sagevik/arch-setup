@@ -4,7 +4,9 @@
 
 # Base directories, before cloning (~/Develop holds the Go sources).
 user_base_dirs() {
-    as_user 'mkdir -p "$HOME/Develop" "$HOME/.local/bin" "$HOME/temp"'
+    # ~/.local/share/applications exists before stow, so a dotfiles package with
+    # .desktop files links the files, not the whole directory (apps write there).
+    as_user 'mkdir -p "$HOME/Develop" "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/temp"'
     # The VM image dir (NOCOW) is created by arch-setup-vmpool (virtualization group).
 }
 
@@ -121,7 +123,9 @@ sync_repo() {   # sync_repo NAME URL DEST [private] [flags]
         if [[ -n $(as_user "git -C '$home/$dest' status --porcelain --untracked-files=no" 2>/dev/null) ]]; then
             warn "$name: local changes in ~/$dest, not updating"
         else
-            as_user "git -C '$home/$dest' pull --ff-only" || warn "$name: pull failed"
+            # Pull over the HTTPS clone URL: origin may be SSH (remote= flag), and
+            # the install has no SSH key yet.
+            as_user "git -C '$home/$dest' pull --ff-only '$url' HEAD" || warn "$name: pull failed"
         fi
     else
         if [[ -e $home/$dest ]]; then
@@ -130,9 +134,15 @@ sync_repo() {   # sync_repo NAME URL DEST [private] [flags]
         fi
         as_user "mkdir -p '$(dirname "$home/$dest")' && git clone --quiet '$clone_url' '$home/$dest'" \
             || return 1
-        # Never keep a token in .git/config; fetch over HTTPS, push over SSH
-        # (not for third-party "upstream" repos: those keep HTTPS for both).
-        if [[ $flags != *upstream* ]]; then
+        # Never keep a token in .git/config. remote=<url> flag: origin becomes
+        # exactly that URL (fetch + push, e.g. SSH). Otherwise fetch over HTTPS,
+        # push over SSH (not for third-party "upstream" repos: HTTPS for both).
+        local remote=''
+        [[ $flags =~ remote=([^[:space:]]+) ]] && remote=${BASH_REMATCH[1]}
+        if [[ -n $remote ]]; then
+            as_user "git -C '$home/$dest' remote set-url origin '$remote'" || true
+            log "$name: origin -> $remote"
+        elif [[ $flags != *upstream* ]]; then
             as_user "git -C '$home/$dest' remote set-url origin '$url' &&
                      git -C '$home/$dest' remote set-url --push origin '$(push_url "$url")'" || true
         fi
@@ -171,13 +181,21 @@ build_repo() {   # build_repo NAME DEST ACTION
             fi
             as_user "mkdir -p '$(dirname "$link")' && ln -sfn '$dest' '$link'" ;;
         stow) deploy_dotfiles "$dest" ;;
+        run:*)
+            # Command run in the repo as the user after cloning (e.g. desktop entries).
+            cmd="cd \"\$HOME/$2\" && ${action#run:}"
+            as_user "$cmd" || {
+                warn "$name: '${action#run:}' failed"
+                pending_add "repo-$name" "$name: run ${action#run:} in ~/$2" <<<"$cmd"
+            } ;;
         clone) : ;;
         *) warn "$name: unknown action '$action'" ;;
     esac
 }
 
-pending_repo_clone() {   # NAME URL DEST ACTION
-    local name=$1 url=$2 dest=$3 action=$4
+pending_repo_clone() {   # NAME URL DEST ACTION [FLAGS]
+    local name=$1 url=$2 dest=$3 action=$4 flags=${5-} remote=''
+    [[ $flags =~ remote=([^[:space:]]+) ]] && remote=${BASH_REMATCH[1]}
     if [[ $action == stow ]]; then
         # Clone + stow with host variants, skip list and conflict backups.
         pending_add "repo-$name" "$name: clone $url and deploy the dotfiles" <<<"sudo /opt/arch-setup/setup.sh --only dotfiles"
@@ -186,9 +204,11 @@ pending_repo_clone() {   # NAME URL DEST ACTION
     {
         printf 'mkdir -p "$(dirname "$HOME/%s")"\n' "$dest"
         printf '[ -d "$HOME/%s/.git" ] || git clone %q "$HOME/%s"\n' "$dest" "$url" "$dest"
+        [[ -n $remote ]] && printf 'git -C "$HOME/%s" remote set-url origin %q\n' "$dest" "$remote"
         case $action in
             make|cargo) repo_build_cmd "$dest" "$action"; echo ;;
             link:*) printf 'ln -sfn "$HOME/%s" "$HOME/%s"\n' "$dest" "${action#link:}" ;;
+            run:*) printf 'cd "$HOME/%s" && %s\n' "$dest" "${action#run:}" ;;
         esac
     } | pending_add "repo-$name" "$name: clone $url to ~/$dest${action:+ ($action)}"
 }
@@ -207,7 +227,7 @@ setup_repos() {
         if ! sync_repo "$name" "$url" "$dest" "$priv" "$flags"; then
             if [[ $flags != *private* || -n ${GIT_TOKEN-} ]]; then
                 warn "$name: clone failed"
-                pending_repo_clone "$name" "$url" "$dest" "$action"
+                pending_repo_clone "$name" "$url" "$dest" "$action" "$flags"
             fi
             continue
         fi

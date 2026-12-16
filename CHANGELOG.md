@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- `arch-setup-update`: system update for this layout (repo + AUR updates, Arch news since the
+  last update, snap-pac snapshot numbers shown, DKMS check per kernel with rebuild, reboot notice,
+  .pacnew/.pacsave, failed units, bar refresh). `--check` gives the quickshell bar its counts.
+  `extras/archupdate` now just calls it.
+- Logout from Mango (clean quit) ends the tty1 login shell too; a crash still leaves the shell.
+- `qt6-svg` in the base install (quickshell bar icons).
+- `drift` is stowed again (its directory is now the drift player config).
+- `~/.local/share/applications` is created before stowing.
+- repos.conf action `run:<command>`; the scripts repo runs `apps/install.sh apps` after cloning, so the
+  web app launchers (discord, chatgpt, ...) get their desktop entries.
+- zk-graph-view: cloned from `https://github.com/sagevik/zk-graph-view.git` to `~/Develop/zk-graph-view`,
+  built with `cargo install --locked --path .` (binary `zk-graph` in `~/.cargo/bin`; linking it into
+  `~/.local/bin` stays manual).
+- dots and scripts are cloned from GitHub (`github.com/sagevik/{dots,scripts}.git`); origin is then set to
+  SSH (`git@github.com:sagevik/...`) via the new repos.conf flag `remote=<url>`. Re-runs pull over HTTPS.
+- `zathura-pdf-mupdf` instead of `zathura-pdf-poppler` (EPUB for the ebook script); `python` in the base
+  install (lwapp's link handoff host).
+
 ## 0.1 (2026-12-16)
 
 version 0.1 tested on a ThinkPad P1 Gen 3.

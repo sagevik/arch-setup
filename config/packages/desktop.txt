@@ -1,5 +1,5 @@
 # Mango session: everything the compositor config, autostart and keybinds use
-mangowm polkit polkit-gnome foot fuzzel quickshell kanshi swaybg hypridle hyprlock
+mangowm polkit polkit-gnome foot fuzzel quickshell qt6-svg kanshi swaybg hypridle hyprlock
 cliphist wl-clipboard wl-mirror wlr-randr wdisplays wev
 grim slurp satty libnotify playerctl
 xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk xorg-xwayland

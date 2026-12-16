@@ -1,29 +1,3 @@
-#!/usr/bin/env bash
-# archupdate: system update for the snapper + GRUB/grub-btrfs setup.
-# Replacement for the timeshift version in ~/scripts/bin/archupdate:
-#   - no manual snapshots: snap-pac takes a pre/post pair around every pacman run,
-#     grub-btrfsd adds them to the GRUB snapshots menu (max 10, oldest dropped)
-#   - no grub-mkconfig: kernel updates keep the same file names in /boot, and
-#     grub-btrfsd refreshes the snapshot submenu by itself
-set -euo pipefail
-
-notify() { printf '%s\n' "$*"; command -v notify-send >/dev/null && notify-send -a archupdate "archupdate" "$*" || true; }
-
-repo=$(checkupdates 2>/dev/null || true)
-aur=$(command -v yay >/dev/null && yay -Qua 2>/dev/null || true)
-if [[ -z $repo && -z $aur ]]; then notify "No updates available"; exit 0; fi
-
-printf '\e[1mRepo updates (%d):\e[0m\n%s\n' "$(grep -c . <<<"$repo" || true)" "$repo"
-[[ -n $aur ]] && printf '\e[1mAUR updates (%d):\e[0m\n%s\n' "$(grep -c . <<<"$aur")" "$aur"
-read -r -p "Proceed? [Y/n] " a
-[[ ${a,,} == n* ]] && { notify "Update canceled by user"; exit 0; }
-
-kernel_before=$(uname -r)
-if ! sudo pacman -Syu; then notify "Package update failed"; exit 1; fi
-if [[ -n $aur ]]; then yay -Sua || notify "AUR update failed (repo update is done)"; fi
-
-last=$(snapper -c root list --columns number,description 2>/dev/null | tail -n 2 | tr -s ' │|' ' ' || true)
-notify "Finished updating. Latest snapshots: ${last:-?}"
-if [[ ! -d /usr/lib/modules/$kernel_before ]]; then
-    notify "Kernel updated: reboot to use it"
-fi
+#!/bin/sh
+# archupdate: kept for old keybinds/scripts; the update logic is arch-setup-update.
+exec arch-setup-update "$@"

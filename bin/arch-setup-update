@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# arch-setup-update: system update for the arch-setup layout (snapper + snap-pac,
+# GRUB snapshot menu, NVIDIA DKMS). Replaces the timeshift-based archupdate.
+#
+#   arch-setup-update            interactive update (run in a terminal)
+#   arch-setup-update --check    one line for the bar: repo=N aur=N reboot=0|1 last=YYYY-MM-DD
+#
+# What it does around `pacman -Syu`:
+#   - lists repo + AUR updates (and Arch news since the last update, if reachable)
+#   - snapshots: snap-pac takes the pre/post pair itself; the numbers are shown,
+#     so a rollback target is known (GRUB snapshots menu + arch-setup-rollback)
+#   - AUR updates via yay (if installed), also snapshotted by snap-pac
+#   - after: DKMS module check per kernel (offers a rebuild), reboot notice when
+#     the running kernel was replaced, .pacnew/.pacsave files, failed units
+#   - tells the quickshell bar to refresh its counter
+set -uo pipefail
+
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/arch-setup"
+LAST="$STATE/last-update"
+b=$'\e[1m' d=$'\e[2m' g=$'\e[32m' y=$'\e[33m' r=$'\e[31m' n=$'\e[0m'
+
+reboot_needed() { [[ ! -d /usr/lib/modules/$(uname -r) ]]; }
+count()         { grep -c . <<<"$1" || true; }
+notify()        { command -v notify-send >/dev/null && notify-send -a arch-setup-update "System update" "$*" || true; }
+bar_refresh()   { command -v qs >/dev/null && qs -c bar ipc call pacman refresh >/dev/null 2>&1 || true; }
+last_snap()     { snapper -c root --csvout list --columns number 2>/dev/null | tail -n1 | tr -dc '0-9'; }
+
+repo_updates() { command -v checkupdates >/dev/null && checkupdates 2>/dev/null || true; }
+aur_updates()  { command -v yay >/dev/null && yay -Qua 2>/dev/null || true; }
+
+if [[ ${1-} == --check ]]; then
+    last=-; [[ -r $LAST ]] && last=$(cut -c1-10 "$LAST")
+    printf 'repo=%s aur=%s reboot=%s last=%s\n' \
+        "$(count "$(repo_updates)")" "$(count "$(aur_updates)")" \
+        "$(reboot_needed && echo 1 || echo 0)" "$last"
+    exit 0
+fi
+
+finish() {
+    bar_refresh
+    echo
+    [[ -t 0 ]] && read -r -p "Press Enter to close. " _
+    exit "${1:-0}"
+}
+
+mkdir -p "$STATE"
+echo "${b}Checking for updates...${n}"
+repo=$(repo_updates)
+aur=$(aur_updates)
+if [[ -z $repo && -z $aur ]]; then
+    echo "${g}System is up to date.${n}"
+    reboot_needed && echo "${y}A reboot is still needed: the running kernel was updated.${n}"
+    finish 0
+fi
+
+# Arch news since the last update (RSS titles + dates; best effort, 5 s timeout).
+since=0; [[ -r $LAST ]] && since=$(date -d "$(cat "$LAST")" +%s 2>/dev/null || echo 0)
+news=$(curl -fsm 5 https://archlinux.org/feeds/news/ 2>/dev/null | tr -d '\n' | sed 's|</item>|</item>\n|g' | grep '<item>' || true)
+if [[ -n $news ]]; then
+    shown=0
+    while IFS= read -r item; do
+        t=$(sed -nE 's|.*<title>([^<]*)</title>.*|\1|p' <<<"$item")
+        p=$(sed -nE 's|.*<pubDate>([^<]*)</pubDate>.*|\1|p' <<<"$item")
+        ps=$(date -d "$p" +%s 2>/dev/null || echo 0)
+        (( ps > since )) || continue
+        (( shown++ )) || echo "${y}${b}Arch news since your last update (read before updating):${n}"
+        echo "  ${y}$(date -d "$p" +%F) $t${n}"
+    done <<<"$news"
+    (( shown )) && echo "  ${d}https://archlinux.org/news/${n}" && echo
+fi
+
+if [[ -n $repo ]]; then
+    echo "${b}Repo updates ($(count "$repo")):${n}"
+    # Kernel and driver updates first, highlighted.
+    grep -E '^(linux|linux-zen|linux-lts|nvidia[^ ]*|mesa|mangowm|systemd|grub) ' <<<"$repo" | sed "s/^/  $y/; s/\$/$n/"
+    grep -vE '^(linux|linux-zen|linux-lts|nvidia[^ ]*|mesa|mangowm|systemd|grub) ' <<<"$repo" | sed 's/^/  /'
+fi
+[[ -n $aur ]] && { echo "${b}AUR updates ($(count "$aur")):${n}"; sed 's/^/  /' <<<"$aur"; }
+echo
+read -r -p "Update now? [Y/n] " a
+[[ ${a,,} == n* ]] && { echo "Canceled."; finish 0; }
+
+before=$(last_snap)
+echo "${b}==> sudo pacman -Syu${n} ${d}(snap-pac takes a pre/post snapshot)${n}"
+if ! sudo pacman -Syu; then
+    pre=$(snapper -c root --csvout list --columns number,type 2>/dev/null | awk -F, -v b="${before:-0}" '$1>b && $2=="pre"{print $1}' | head -n1)
+    echo "${r}pacman failed.${n}"
+    [[ -n $pre ]] && echo "The state before this update is snapshot ${b}$pre${n}: boot it from the GRUB snapshots menu, then: sudo arch-setup-rollback"
+    notify "pacman failed"
+    finish 1
+fi
+if [[ -n $aur ]]; then
+    echo "${b}==> yay -Sua${n}"
+    yay -Sua || echo "${y}AUR update failed (the repo update is done).${n}"
+fi
+date '+%F %T' >"$LAST"
+
+# Snapshots created by this run.
+after=$(last_snap)
+if [[ -n $before && -n $after && $after -gt $before ]]; then
+    echo
+    echo "${b}Snapshots from this update:${n} $((before + 1))-$after  ${d}(restore: GRUB snapshots menu, then sudo arch-setup-rollback)${n}"
+fi
+
+# DKMS: every installed kernel needs its modules (NVIDIA).
+if command -v dkms >/dev/null && [[ -n $(dkms status 2>/dev/null) ]]; then
+    missing=()
+    st=$(dkms status 2>/dev/null)
+    for dir in /usr/lib/modules/*/; do
+        [[ -f $dir/pkgbase ]] || continue
+        k=$(basename "$dir")
+        while IFS= read -r mod; do
+            [[ -n $mod ]] || continue
+            grep -F "$mod" <<<"$st" | grep -F ", $k," | grep -q ': installed' || missing+=("$mod@$k")
+        done < <(sed -nE 's|^([^/]+)/[^,:]+.*|\1|p' <<<"$st" | sort -u)
+    done
+    if (( ${#missing[@]} )); then
+        echo "${r}DKMS modules missing:${n} ${missing[*]}"
+        read -r -p "Build them now (sudo dkms autoinstall per kernel)? [Y/n] " a
+        if [[ ${a,,} != n* ]]; then
+            for k in $(printf '%s\n' "${missing[@]}" | cut -d@ -f2 | sort -u); do
+                sudo dkms autoinstall -k "$k" || echo "${r}dkms failed for $k${n} (logs: /var/lib/dkms/*/*/build/make.log)"
+            done
+        fi
+    else
+        echo "${g}DKMS modules built for all kernels.${n}"
+    fi
+fi
+
+# Config files pacman could not replace.
+if command -v pacdiff >/dev/null; then
+    pn=$(pacdiff -o 2>/dev/null || true)
+    if [[ -n $pn ]]; then
+        echo "${y}New config files to merge (.pacnew/.pacsave):${n}"
+        sed 's/^/  /' <<<"$pn"
+        echo "  ${d}merge: sudo DIFFPROG='nvim -d' pacdiff${n}"
+    fi
+fi
+
+failed=$(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | tr '\n' ' ')
+[[ -n $failed ]] && echo "${y}Failed units:${n} $failed"
+
+echo
+if reboot_needed; then
+    echo "${y}${b}Kernel updated: reboot to use it${n} (modules for the running kernel are gone)."
+    notify "Update done. Reboot to use the new kernel."
+else
+    echo "${g}${b}Update done.${n}"
+    notify "Update done."
+fi
+finish 0

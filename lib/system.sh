@@ -9,7 +9,7 @@ install_static_files() {
         mode=644; [[ -x $f ]] && mode=755
         run install -Dm "$mode" "$f" "$rel"
     done < <(find "$ARCH_SETUP_ROOT/files" -type f -print0)
-    for b in arch-setup-verify arch-setup-post arch-setup-sysfiles arch-setup-snapshots arch-setup-apps arch-setup-vmpool arch-setup-rollback arch-setup-cleanup-old-root arch-setup-printer; do
+    for b in arch-setup-verify arch-setup-post arch-setup-sysfiles arch-setup-snapshots arch-setup-apps arch-setup-vmpool arch-setup-update arch-setup-rollback arch-setup-cleanup-old-root arch-setup-printer; do
         run ln -sf "$ARCH_SETUP_ROOT/bin/$b" "/usr/local/bin/$b"
     done
     # gpu-run is also available as prime-run (unless nvidia-prime provides it).

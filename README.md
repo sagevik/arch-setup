@@ -29,7 +29,7 @@ Root gets the same password as the user.
 | Login | tty1 prompt (username + password) → Mango starts via `/etc/zsh/zlogin` |
 | Packages | base install = `PACKAGE_GROUPS` (`config/packages/*.txt`): system, the Mango session and everything its autostart/keybinds/scripts use (browser, screenshots, clipboard history, notes with zk, fuzzel, ...), dev tools, printing, Syncthing + hardware packages. Optional groups (`config/packages/optional/`: audio production, media tools, virtualization, dev/CLI/desktop extras, VPN) are offered after the first login: `arch-setup-apps` |
 | Services | NetworkManager, bluetooth, ufw (+ Syncthing LAN and libvirt bridge rules), avahi, CUPS, TLP (60/80 charge thresholds), paccache, reflector; libvirt sockets come with the virtualization group |
-| User | XDG dirs (Desktop, Documents, Downloads, ...), `~/dots` stowed, Rust stable toolchain (`rustup default stable`), zsh plugins via `~/.config/zsh/install_zsh_plugins`, `~/scripts` (its `bin/` on PATH via `/etc/profile.d/arch-setup-path.sh`), marks + mango-ctl cloned to `~/Develop` and installed to `~/.local/bin`, drift built from `~/Develop/github/drift` into `~/.cargo/bin`, nvim config in `~/Develop/nvim` (linked to `~/.config/nvim`), wallpapers in `~/Pictures/wallpapers` (a random one copied to `.current` for the first boot) |
+| User | XDG dirs (Desktop, Documents, Downloads, ...), `~/dots` stowed, Rust stable toolchain (`rustup default stable`), zsh plugins via `~/.config/zsh/install_zsh_plugins`, `~/scripts` (its `bin/` on PATH via `/etc/profile.d/arch-setup-path.sh`), marks + mango-ctl cloned to `~/Develop` and installed to `~/.local/bin`, drift built from `~/Develop/github/drift` and zk-graph-view from `~/Develop/zk-graph-view` into `~/.cargo/bin`, nvim config in `~/Develop/nvim` (linked to `~/.config/nvim`), wallpapers in `~/Pictures/wallpapers` (a random one copied to `.current` for the first boot) |
 | NVIDIA | Turing+ only: `nvidia-open-dkms nvidia-utils opencl-nvidia libva-nvidia-driver` + headers for each kernel + `pahole` (BTF, needed for the DKMS build); DKMS build checked per kernel (logs to `/var/log/arch-setup/nvidia-dkms-*` on failure); kms hook dropped, iGPU driver in `MODULES`; runtime D3 udev rule (+ `NVreg_DynamicPowerManagement=0x02` on Turing). Mango runs on the iGPU; both GPUs only when a display is on an NVIDIA output at login. `gpu-run`/`prime-run <app>` for offload. No lib32 (no multilib) |
 | AUR | yay installed, built from `aur.archlinux.org/yay.git`. No AUR packages installed by default |
 
@@ -66,7 +66,7 @@ Root gets the same password as the user.
 |---|---|
 | `config/settings.conf` | shell, groups, locale, console font (empty = auto from the panel), ESP size, snapshot limit, GRUB timeout, package groups |
 | `config/packages/*.txt` | installed groups; `later/` holds the parked ones |
-| `config/repos.conf` | repos to clone/build (dots, scripts, marks, mango-ctl, nvim, wallpapers, drift) |
+| `config/repos.conf` | repos to clone/build (dots, scripts, marks, mango-ctl, nvim, wallpapers, drift, zk-graph-view) |
 | `config/stow-skip.txt` | dotfile packages never stowed |
 
 Dotfiles: every top-level directory in `~/dots` is a stow package. If
@@ -97,6 +97,6 @@ to `~/.local/state/arch-setup/post-install.log`. Install-time logs (DKMS
 
 ## Helpers
 
-`arch-setup-verify` (report), `arch-setup-post` (retry failed install items), `arch-setup-snapshots` (list pacman pairs, `keep N`, `delete`, `create`, `limit`, `space`), `arch-setup-apps` (optional software groups), `arch-setup-vmpool` (libvirt pool), `arch-setup-rollback`, `arch-setup-cleanup-old-root`,
+`arch-setup-verify` (report), `arch-setup-post` (retry failed install items), `arch-setup-snapshots` (list pacman pairs, `keep N`, `delete`, `create`, `limit`, `space`), `arch-setup-apps` (optional software groups), `arch-setup-update` (system update with snapshots, DKMS check), `arch-setup-vmpool` (libvirt pool), `arch-setup-rollback`, `arch-setup-cleanup-old-root`,
 `arch-setup-printer` (adds the network printer);
 `extras/archupdate`, `extras/snapshots` (fuzzel menu); `tools/test-vm.sh <iso>` (QEMU test VM).
