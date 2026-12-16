@@ -1,5 +1,7 @@
 # arch-setup
 
+Version 0.1 (2026-12-16). See CHANGELOG.md.
+
 From an empty machine booted from the Arch ISO to the Mango setup: all packages
 from the official repos (no AUR yet), btrfs snapshots before every update
 (bootable from the GRUB menu), dotfiles stowed, `~/scripts` on PATH, and the own
@@ -13,8 +15,8 @@ cd arch-setup
 ./install.sh
 ```
 
-All questions come first (mode, disk, hostname, username, password). Nothing personal is stored in the repo: the username and hostname are asked (or `--user`/`--host`), the password is never written to disk. After a summary and
-a typed confirmation it runs unattended. Reboot when it says Done.
+Mode, disk, hostname, username, password asked for at the start of install.
+Root gets the same password as the user.
 
 ## What it builds
 
@@ -25,15 +27,12 @@ a typed confirmation it runs unattended. Reboot when it says Done.
 | Snapshots | snapper + snap-pac: pre/post pair around every pacman run, max 10. Kernels are inside `@`, so every snapshot boots its own kernel |
 | Kernels | linux + linux-zen, default (busybox) initramfs + overlayfs hook for snapshot boots |
 | Login | tty1 prompt (username + password) → Mango starts via `/etc/zsh/zlogin` |
-| Packages | base install = `PACKAGE_GROUPS` (`config/packages/*.txt`): system, the Mango session and everything its autostart/keybinds/scripts use (browser, screenshots, clipboard history, notes with zk, fuzzel, ...), dev tools, printing, Syncthing + hardware packages. Optional groups (`config/packages/optional/`: audio production, media tools, virtualization, dev/CLI/desktop extras, work VPN) are offered after the first login: `arch-setup-apps` |
+| Packages | base install = `PACKAGE_GROUPS` (`config/packages/*.txt`): system, the Mango session and everything its autostart/keybinds/scripts use (browser, screenshots, clipboard history, notes with zk, fuzzel, ...), dev tools, printing, Syncthing + hardware packages. Optional groups (`config/packages/optional/`: audio production, media tools, virtualization, dev/CLI/desktop extras, VPN) are offered after the first login: `arch-setup-apps` |
 | Services | NetworkManager, bluetooth, ufw (+ Syncthing LAN and libvirt bridge rules), avahi, CUPS, TLP (60/80 charge thresholds), paccache, reflector; libvirt sockets come with the virtualization group |
 | User | XDG dirs (Desktop, Documents, Downloads, ...), `~/dots` stowed, Rust stable toolchain (`rustup default stable`), zsh plugins via `~/.config/zsh/install_zsh_plugins`, `~/scripts` (its `bin/` on PATH via `/etc/profile.d/arch-setup-path.sh`), marks + mango-ctl cloned to `~/Develop` and installed to `~/.local/bin`, drift built from `~/Develop/github/drift` into `~/.cargo/bin`, nvim config in `~/Develop/nvim` (linked to `~/.config/nvim`), wallpapers in `~/Pictures/wallpapers` (a random one copied to `.current` for the first boot) |
 | NVIDIA | Turing+ only: `nvidia-open-dkms nvidia-utils opencl-nvidia libva-nvidia-driver` + headers for each kernel + `pahole` (BTF, needed for the DKMS build); DKMS build checked per kernel (logs to `/var/log/arch-setup/nvidia-dkms-*` on failure); kms hook dropped, iGPU driver in `MODULES`; runtime D3 udev rule (+ `NVreg_DynamicPowerManagement=0x02` on Turing). Mango runs on the iGPU; both GPUs only when a display is on an NVIDIA output at login. `gpu-run`/`prime-run <app>` for offload. No lib32 (no multilib) |
-| AUR | yay, built from `aur.archlinux.org/yay.git` (no AUR packages yet) |
+| AUR | yay installed, built from `aur.archlinux.org/yay.git`. No AUR packages installed by default |
 
-Not yet included: AUR packages
-(`config/packages/later/`), zk-graph-view.
-Root gets the same password as the user, so emergency shells work.
 
 ## Phases
 
