@@ -19,6 +19,8 @@
   SSH (`git@github.com:sagevik/...`) via the new repos.conf flag `remote=<url>`. Re-runs pull over HTTPS.
 - `zathura-pdf-mupdf` instead of `zathura-pdf-poppler` (EPUB for the ebook script); `python` in the base
   install (lwapp's link handoff host).
+- `conky` in the base install: the dots' `conky` package holds a keybinding cheat sheet
+  (`~/.config/conky/conky.conf`), started from Mango's autostart.
 
 ## 0.1 (2026-12-16)
 
