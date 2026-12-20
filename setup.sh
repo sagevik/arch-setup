@@ -96,6 +96,9 @@ step_finish() {
 
 plan() {
     info "Host: $HOSTNAME_SET, user: $USERNAME, software: $SOFTWARE"
+    if (( ${ENCRYPT:-0} )); then
+        info "Encryption: LUKS2 root, GRUB unlocks it (cryptodisk), key file $KEYFILE in the initramfs"
+    fi
     print_hw
     local pkgs=()
     mapfile -t pkgs < <(collect_repo_packages)

@@ -30,7 +30,7 @@ source "$ARCH_SETUP_ROOT/lib/user.sh"
 RUN_DIR=/run/arch-setup
 STATE=$RUN_DIR/state
 LOG=$RUN_DIR/install.log
-MODE='' SOFTWARE='' DISK='' HOSTNAME_SET='' USERNAME='' USER_PASS='' OLD_ROOT='' GIT_TOKEN='' FS_UUID=''
+MODE='' SOFTWARE='' ENCRYPT='' LUKS_PASS='' RECOVERY_KEY='' LUKS_PART='' LUKS_UUID='' DISK='' HOSTNAME_SET='' USERNAME='' USER_PASS='' OLD_ROOT='' GIT_TOKEN='' FS_UUID=''
 
 usage() {
     cat <<EOF
@@ -41,6 +41,8 @@ Usage: ./install.sh [options]
   --user NAME             username (otherwise asked)
   --software base|full    base: optional apps chosen after the first login;
                           full: everything incl. all optional groups (otherwise asked)
+  --encrypt | --no-encrypt  fresh mode: LUKS2 disk encryption or not (otherwise asked);
+                          reinstall mode follows what is on the disk
   --dry-run               print the plan, change nothing
   -h, --help
 EOF
@@ -56,6 +58,8 @@ while (($#)); do
         --host) HOSTNAME_SET=$2; shift ;;
         --user) USERNAME=$2; shift ;;
         --software) SOFTWARE=$2; shift ;;
+        --encrypt) ENCRYPT=1 ;;
+        --no-encrypt) ENCRYPT=0 ;;
         --dry-run) DRY_RUN=1 ;;
         -h|--help) usage; exit 0 ;;
         *) usage; die "unknown option: $1" ;;
@@ -105,12 +109,49 @@ ask_questions() {
         SOFTWARE=${SOFTWARE%%:*}
     fi
     [[ $SOFTWARE == base || $SOFTWARE == full ]] || die "--software must be base or full"
+    if [[ $MODE == fresh ]]; then ask_encryption; fi
     (( DRY_RUN )) || USER_PASS=$(ask_secret "Password for $USERNAME (also set for root)")
 
     if repos_need_token && (( ! DRY_RUN )); then
         printf 'Some repos in config/repos.conf are private (e.g. scripts).\n' >&2
         read -r -s -p "Access token to clone them (Enter to skip, clone later over SSH): " GIT_TOKEN </dev/tty
         printf '\n' >&2
+    fi
+}
+
+# Encryption (fresh mode). Reinstall: decided by the disk (probe_existing).
+# GRUB reads the passphrase with a US keyboard layout, so characters that sit on
+# other keys on a Norwegian (or other) keyboard are flagged.
+ask_encryption() {
+    if [[ -z $ENCRYPT ]]; then
+        if ask_yn "Encrypt the disk (LUKS2; GRUB asks for the passphrase at every boot)?" n; then ENCRYPT=1; else ENCRYPT=0; fi
+    fi
+    (( ENCRYPT )) || return 0
+    (( DRY_RUN )) && { RECOVERY_KEY=dry-run; return 0; }
+    cat >&2 <<'EOF'
+  The disk passphrase is typed in GRUB, which uses a US keyboard layout.
+  Letters a-z/A-Z, digits and spaces are on the same keys everywhere; other
+  characters (incl. æøå - + ' @ " and most symbols) may be on different keys.
+EOF
+    while :; do
+        LUKS_PASS=$(ask_secret "Disk encryption passphrase")
+        [[ $LUKS_PASS =~ ^[A-Za-z0-9\ ]+$ ]] && break
+        warn "The passphrase has characters that may be on other keys in GRUB's US layout."
+        ask_yn "Use it anyway?" n && break
+    done
+    if ask_yn "Create a recovery key (a second key that also unlocks the disk)?" y; then
+        local alphabet=abcdefghjkmnpqrstuvwxyz23456789 k='' i
+        for i in $(seq 40); do
+            k+=${alphabet:$(( $(od -An -N2 -tu2 /dev/urandom) % ${#alphabet} )):1}
+            (( i % 5 == 0 && i < 40 )) && k+=' '
+        done
+        RECOVERY_KEY=$k
+        printf '\n  %sRecovery key%s (type it with the spaces; it is not stored anywhere):\n\n      %s\n\n' \
+            "$C_B" "$C_0" "$RECOVERY_KEY" >/dev/tty
+        while [[ $(ask "Write it down, then type its last group to confirm") != "${RECOVERY_KEY##* }" ]]; do
+            warn "That is not the last group."
+        done
+        clear >/dev/tty 2>/dev/null || true
     fi
 }
 
@@ -141,6 +182,15 @@ confirm() {
     log "hostname:   $HOSTNAME_SET (dotfiles: <pkg>_$HOSTNAME_SET used instead of <pkg> where present)"
     log "login:      tty1 prompt (username + password), then Mango"
     log "user:       $USERNAME (uid $USER_UID)"
+    if (( ${ENCRYPT:-0} )); then
+        if [[ $MODE == fresh ]]; then
+            log "encryption: LUKS2 on the root partition (passphrase${RECOVERY_KEY:+ + recovery key}), GRUB unlocks it"
+        else
+            log "encryption: existing LUKS2 container $LUKS_PART kept (same passphrase and keys)"
+        fi
+    else
+        log "encryption: none"
+    fi
     if [[ $SOFTWARE == full ]]; then
         log "software:   full (base + all optional groups; setup steps and failures on the first login)"
     else
@@ -163,6 +213,8 @@ write_install_env() {
     put "$MNT/opt/arch-setup/state/install.env" 600 <<EOF
 MODE=$MODE
 SOFTWARE=$SOFTWARE
+ENCRYPT=${ENCRYPT:-0}
+LUKS_UUID=$LUKS_UUID
 HOSTNAME_SET=$HOSTNAME_SET
 USERNAME=$USERNAME
 USER_UID=$USER_UID
@@ -195,6 +247,8 @@ main() {
 
     if [[ $MODE == fresh ]]; then disk_fresh; else disk_reinstall; fi
     mount_target
+    install_keyfile
+    unset LUKS_PASS RECOVERY_KEY
     base_install
     unset USER_PASS
     carry_over

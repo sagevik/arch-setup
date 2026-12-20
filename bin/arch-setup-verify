@@ -28,6 +28,23 @@ for k in "${KERNELS[@]}"; do
 done
 grep -q grub-btrfs-overlayfs /etc/mkinitcpio.conf && ok "overlayfs hook (writable snapshot boots)" || wrn "no grub-btrfs-overlayfs hook"
 
+if [[ $(findmnt -no SOURCE / | sed 's/\[.*//') == /dev/mapper/cryptroot ]]; then
+    sec "Encryption"
+    ok "root on LUKS (/dev/mapper/cryptroot)"
+    grep -q '^GRUB_ENABLE_CRYPTODISK="\?y' /etc/default/grub && ok "GRUB unlocks the disk (GRUB_ENABLE_CRYPTODISK)" || bad "GRUB_ENABLE_CRYPTODISK not set (snapshot boots and kernel updates need it)"
+    grep -q 'cryptdevice=UUID=' /etc/default/grub && ok "kernel line has cryptdevice=" || bad "no cryptdevice= in GRUB_CMDLINE_LINUX"
+    grep -qE '^HOOKS=.* encrypt ' /etc/mkinitcpio.conf && ok "encrypt hook in the initramfs" || bad "no encrypt hook in /etc/mkinitcpio.conf"
+    k=/etc/cryptsetup-keys.d/cryptroot.key
+    if asroot test -f "$k"; then
+        [[ $(asroot stat -c %a "$k") == 400 ]] && ok "key file $k (mode 400)" || wrn "key file $k is not mode 400"
+    else bad "key file $k missing (second passphrase prompt at boot)"; fi
+    for img in /boot/initramfs-*.img; do
+        [[ $(stat -c %a "$img") == 600 ]] && ok "$(basename "$img") mode 600 (contains the key file)" || bad "$img is readable by other users (contains the key file): chmod 600"
+    done
+    n=$(asroot cryptsetup luksDump "$(asroot cryptsetup status cryptroot | awk '$1 == "device:" {print $2}')" 2>/dev/null | grep -cE '^  [0-9]+: luks2')
+    ok "LUKS keyslots in use: $n (passphrase, key file, recovery key if created)"
+fi
+
 sec "Snapshots"
 [[ -f /etc/snapper/configs/root ]] && ok "snapper config 'root'" || bad "no snapper config 'root'"
 pacman -Qq snap-pac >/dev/null 2>&1 && ok "snap-pac installed (pre/post snapshots on every pacman run)" || bad "snap-pac missing"

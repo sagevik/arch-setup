@@ -1,4 +1,4 @@
 # Installed by pacstrap. Microcode is added from hardware detection.
 base linux linux-zen linux-firmware mkinitcpio
-btrfs-progs dosfstools efibootmgr grub
+btrfs-progs dosfstools efibootmgr grub cryptsetup
 sudo zsh git vim nano networkmanager terminus-font

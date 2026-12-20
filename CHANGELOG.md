@@ -39,6 +39,13 @@
   package list (with descriptions), `NAME:PKG,PKG` on the command line, `--list NAME` shows a group.
   The `.post` hooks of audio-production and virtualization only act when their packages are installed.
 - `config/stow-skip.txt`: rofi, swaync and x removed (packages deleted from the dots).
+- Optional disk encryption (fresh mode: question or `--encrypt`/`--no-encrypt`): LUKS2 root partition
+  (PBKDF2, `LUKS_ITER_TIME` in settings.conf), GRUB unlocks it (`GRUB_ENABLE_CRYPTODISK`, one
+  passphrase, US layout: passphrases with other characters are flagged), key file
+  `/etc/cryptsetup-keys.d/cryptroot.key` in the initramfs (`encrypt` hook, `cryptdevice=...:allow-discards`),
+  optional recovery key shown once. Snapshot boots unchanged (/boot stays inside @). Reinstall detects
+  the LUKS partition, asks the passphrase, keeps the container and reuses the old key file.
+  `arch-setup-verify` checks GRUB, hook, key file and initramfs permissions.
 - Install choice "software": `base` (as before: optional groups after the first login) or `full`
   (everything: all optional groups installed in the new setup step `optional`, official, AUR and git
   repos). In a full install the groups' setup hooks run from the `optional-setup` item on the first

@@ -2,12 +2,15 @@
 # Base system (runs on the ISO against $MNT): pacstrap, fstab, locale, user,
 # reinstall carry-over and Wi-Fi import.
 
-mkinitcpio_hooks() {   # mkinitcpio_hooks [overlay=0|1] [nvidia=0|1]
+mkinitcpio_hooks() {   # mkinitcpio_hooks [overlay=0|1] [nvidia=0|1] [encrypt=0|1]
     # Arch default hooks (busybox initramfs). keyboard before autodetect so
     # external/docked keyboards work in the early shell. With the NVIDIA driver
     # the kms hook is dropped (it would put nouveau in the initramfs).
     local kms=" kms"; if (( ${2:-0} )); then kms=''; fi
-    local hooks="base udev keyboard autodetect microcode modconf$kms keymap consolefont block filesystems fsck"
+    # encrypt: opens the LUKS root with the key file from the initramfs
+    # (keymap before it, so a fallback passphrase prompt has the right layout).
+    local crypt=''; if (( ${3:-0} )); then crypt=" encrypt"; fi
+    local hooks="base udev keyboard autodetect microcode modconf$kms keymap consolefont block$crypt filesystems fsck"
     if (( ${1:-0} )); then hooks+=" grub-btrfs-overlayfs"; fi   # writable boots of read-only snapshots
     echo "$hooks"
 }
@@ -16,14 +19,17 @@ write_mkinitcpio_conf() {   # write_mkinitcpio_conf ROOTPREFIX [overlay]
     # NVIDIA driver installed: no kms hook, so early KMS for the iGPU (which
     # drives the panel) comes from MODULES instead. nvidia stays out of the
     # initramfs; it loads from the root filesystem.
-    local nv=0 modules=''
+    local nv=0 modules='' enc=0 files=''
     if nvidia_installed "$1"; then nv=1; modules=${IGPU_DRIVER-}; fi
+    # Encrypted root: the key file goes into the initramfs (mkinitcpio writes
+    # the images with mode 600; /boot is inside the encrypted disk).
+    if [[ -f $1$KEYFILE ]] || { (( DRY_RUN )) && (( ${ENCRYPT:-0} )); }; then enc=1 files=$KEYFILE; fi
     put "$1/etc/mkinitcpio.conf" 644 <<EOF
 # Managed by arch-setup.
 MODULES=($modules)
 BINARIES=()
-FILES=()
-HOOKS=($(mkinitcpio_hooks "${2:-0}" "$nv"))
+FILES=($files)
+HOOKS=($(mkinitcpio_hooks "${2:-0}" "$nv" "$enc"))
 EOF
 }
 

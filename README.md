@@ -15,7 +15,7 @@ cd arch-setup
 ./install.sh
 ```
 
-Mode, disk, hostname, username, software and password asked for at the start of install.
+Mode, disk, hostname, username, software, encryption (fresh mode) and passwords asked for at the start of install.
 Software: **base** = the base install, optional groups chosen after the first login
 (`arch-setup-apps`); **full** = everything, all optional groups installed during setup (their setup
 steps, e.g. libvirt or the Jottacloud daemon, and anything that failed are offered by
@@ -26,7 +26,7 @@ Root gets the same password as the user.
 
 | | |
 |---|---|
-| Disk | 1 GiB ESP at `/efi` + btrfs (no encryption): `@` `/` (incl. `/boot`), `@home`, `@log`, `@pkg`, `@snapshots` |
+| Disk | 1 GiB ESP at `/efi` + btrfs: `@` `/` (incl. `/boot`), `@home`, `@log`, `@pkg`, `@snapshots`. Optional encryption (asked in fresh mode, `--encrypt`): the btrfs sits in a LUKS2 container (PBKDF2 keyslots, `LUKS_ITER_TIME`); GRUB unlocks it (one passphrase at boot, **US keyboard layout**), a key file in the initramfs opens it for the kernel, so snapshot boots work as without encryption. Optional recovery key (shown once at install, not stored). Reinstall of an encrypted disk asks the passphrase, keeps the container and its keys |
 | Boot | GRUB, 3 s menu, with an **Arch Linux snapshots** submenu (grub-btrfs) |
 | Snapshots | snapper + snap-pac: pre/post pair around every pacman run, max 10. Kernels are inside `@`, so every snapshot boots its own kernel |
 | Kernels | linux + linux-zen, default (busybox) initramfs + overlayfs hook for snapshot boots |

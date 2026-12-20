@@ -23,11 +23,32 @@ setup_boot() {
     grub_set GRUB_TIMEOUT "$GRUB_TIMEOUT"
     grub_set GRUB_TIMEOUT_STYLE menu
     grub_set GRUB_CMDLINE_LINUX_DEFAULT "$KERNEL_CMDLINE"
+    setup_grub_crypt
     # No GRUB_SAVEDEFAULT: it could make a snapshot entry the default boot.
     run grub-install --target=x86_64-efi --efi-directory=/efi --bootloader-id=GRUB
     # Also install to the fallback path, in case the firmware drops the NVRAM entry.
     run grub-install --target=x86_64-efi --efi-directory=/efi --removable
     grub_mkconfig
+}
+
+# Encrypted root: GRUB unlocks the LUKS partition itself (cryptodisk; grub-install
+# then builds the LUKS2 modules into its EFI image), the kernel line tells the
+# encrypt hook which device to open and where the key file is. allow-discards:
+# TRIM through dm-crypt (SSD health; reveals which blocks are unused).
+luks_root_uuid() {
+    local dev
+    dev=$(cryptsetup status "$CRYPT_NAME" 2>/dev/null | awk '$1 == "device:" {print $2}')
+    [[ -n $dev ]] && cryptsetup luksUUID "$dev"
+}
+
+setup_grub_crypt() {
+    [[ -f $KEYFILE ]] || { grub_set GRUB_CMDLINE_LINUX ""; return 0; }
+    local uuid=${LUKS_UUID:-}
+    [[ -n $uuid ]] || uuid=$(luks_root_uuid || true)
+    [[ -n $uuid ]] || die "Encrypted root, but the LUKS UUID is unknown (is /dev/mapper/$CRYPT_NAME open?)"
+    info "Encrypted root: GRUB unlocks LUKS $uuid"
+    grub_set GRUB_ENABLE_CRYPTODISK y
+    grub_set GRUB_CMDLINE_LINUX "cryptdevice=UUID=$uuid:$CRYPT_NAME:allow-discards cryptkey=rootfs:$KEYFILE"
 }
 
 setup_snapshots() {
