@@ -4,7 +4,9 @@
 # Groups are config/packages/optional/<name>.txt (first lines: "# title: ..."
 # and a description comment). Install a whole group or only some of its
 # packages. Packages that are not in the official repos are built from the AUR
-# with yay. A <name>.post next to it runs as root after the packages (services,
+# with yay. An entry repo:<name> is a git repo from config/repos.conf (flag
+# "optional"): cloned and built as you. A <name>.post next to it runs as root
+# after the packages (services,
 # groups), then <name>.user runs as you (user services); both check what is
 # installed, so they also fit a partial selection.
 # Offered once on the first login through arch-setup-post; run it again any
@@ -29,7 +31,57 @@ mapfile -t OPT < <(find "$DIR" -maxdepth 1 -name '*.txt' -printf '%f\n' 2>/dev/n
 title() { sed -n 's/^# title: //p' "$DIR/$1.txt" | head -n1; }
 descr() { sed -n '2s/^# *//p' "$DIR/$1.txt"; }
 pkgs()  { sed -e 's/#.*//' "$DIR/$1.txt" | tr -s '[:space:]' '\n' | sed '/^$/d'; }
-have()  { pacman -Qq "$1" >/dev/null 2>&1; }
+have()  {
+    if [[ $1 == repo:* ]]; then repo_get "${1#repo:}" && [[ -d $HOME/$R_DEST/.git ]]
+    else pacman -Qq "$1" >/dev/null 2>&1; fi
+}
+
+# ---- git repos (repo:<name> entries, defined in config/repos.conf) --------
+REPOS=${ARCH_SETUP_REPOS:-$ROOT/config/repos.conf}
+trim() { local v=$1; v=${v#"${v%%[![:space:]]*}"}; printf '%s' "${v%"${v##*[![:space:]]}"}"; }
+repo_get() {   # repo_get NAME: sets R_URL R_DEST R_ACTION R_FLAGS
+    local line n u de a f
+    [[ -f $REPOS ]] || return 1
+    while IFS= read -r line; do
+        [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
+        IFS='|' read -r n u de a f <<<"$line"
+        [[ $(trim "$n") == "$1" ]] || continue
+        R_URL=$(trim "$u") R_DEST=$(trim "$de") R_ACTION=$(trim "$a") R_FLAGS=$(trim "${f-}")
+        return 0
+    done < "$REPOS"
+    return 1
+}
+push_url() {   # https://host/owner/repo(.git) -> git@host:owner/repo.git
+    local u=${1#https://}; u=${u%.git}
+    printf 'git@%s:%s.git' "${u%%/*}" "${u#*/}"
+}
+install_repo() {   # install_repo NAME: clone (or pull) and build as the user
+    local name=$1 dir remote locked=''
+    repo_get "$name" || { echo "${r}repo $name: not in $REPOS${n}"; return 1; }
+    dir=$HOME/$R_DEST
+    echo "${b}==> repo: $name -> ~/$R_DEST ($R_ACTION)${n}"
+    if [[ -d $dir/.git ]]; then
+        git -C "$dir" pull --ff-only "$R_URL" HEAD || echo "${y}$name: pull failed, building what is there${n}"
+    else
+        mkdir -p "$(dirname "$dir")" && git clone "$R_URL" "$dir" || { echo "${r}$name: clone failed${n}"; return 1; }
+        remote=''; [[ $R_FLAGS =~ remote=([^[:space:]]+) ]] && remote=${BASH_REMATCH[1]}
+        if [[ -n $remote ]]; then git -C "$dir" remote set-url origin "$remote"
+        elif [[ $R_FLAGS != *upstream* ]]; then git -C "$dir" remote set-url --push origin "$(push_url "$R_URL")"; fi
+    fi
+    case $R_ACTION in
+        cargo)
+            if [[ -f $dir/pyproject.toml ]]; then (cd "$dir" && uv tool install --force .)
+            else
+                [[ -f $dir/Cargo.lock ]] && locked=--locked
+                (cd "$dir" && cargo install $locked --path .)
+            fi ;;
+        make)  (cd "$dir" && GOTOOLCHAIN=auto make install INSTALL_DIR="$HOME/.local/bin" BINDIR="$HOME/.local/bin" DESTDIR=) ;;
+        run:*) (cd "$dir" && bash -c "${R_ACTION#run:}") ;;
+        link:*) ln -sfn "$dir" "$HOME/${R_ACTION#link:}" ;;
+        clone|'') : ;;
+        *) echo "${y}$name: action '$R_ACTION' not supported here${n}"; return 1 ;;
+    esac || { echo "${r}$name: build ($R_ACTION) failed${n}"; return 1; }
+}
 state() {   # installed | partly | -
     local p inst=0 all=0
     for p in $(pkgs "$1"); do all=$((all + 1)); have "$p" && inst=$((inst + 1)); done
@@ -49,20 +101,27 @@ load_descr() {   # load_descr GROUP
             Name) name=$v ;;
             Description) [[ -n $name ]] && PDESC[$name]=$v ;;
         esac
-    done < <(pkgs "$1" | xargs pacman -Si 2>/dev/null)
-    for p in $(pkgs "$1"); do [[ -n ${PDESC[$p]-} ]] || PDESC[$p]='(AUR)'; done
+    done < <(pkgs "$1" | grep -v '^repo:' | xargs -r pacman -Si 2>/dev/null)
+    for p in $(pkgs "$1"); do
+        if [[ $p == repo:* ]] && repo_get "${p#repo:}"; then
+            PDESC[$p]="(git) ${R_URL#https://}, ~/$R_DEST ($R_ACTION)"
+        fi
+        [[ -n ${PDESC[$p]-} ]] || PDESC[$p]='(AUR)'
+    done
     PDESC["@$1"]=1
 }
 
 install_sel() {   # install_sel GROUP:PKG,PKG | GROUP ...
-    local arg grp p list want=() aur=() todo=() post hook
+    local arg grp p i list want=() aur=() repos=() todo=() post hook failed=0
     for arg in "$@"; do
         grp=${arg%%:*}
         [[ -f $DIR/$grp.txt ]] || { echo "${r}unknown group: $grp${n}"; return 1; }
         if [[ $arg == *:* ]]; then
             list=()
             IFS=',' read -r -a list <<<"${arg#*:}"
-            for p in "${list[@]}"; do
+            for i in "${!list[@]}"; do
+                p=${list[i]}
+                in_group "$grp" "repo:$p" && list[i]="repo:$p" && continue
                 in_group "$grp" "$p" || { echo "${r}$p is not in group $grp${n}"; return 1; }
             done
         else
@@ -73,7 +132,8 @@ install_sel() {   # install_sel GROUP:PKG,PKG | GROUP ...
             [[ -n $p ]] || continue
             have "$p" && continue
             added=1
-            if pacman -Si "$p" >/dev/null 2>&1; then want+=("$p"); else aur+=("$p"); fi
+            if [[ $p == repo:* ]]; then repos+=("${p#repo:}")
+            elif pacman -Si "$p" >/dev/null 2>&1; then want+=("$p"); else aur+=("$p"); fi
         done
         if (( added )); then todo+=("$grp"); else echo "${g}$grp${n}: already installed, skipped"; fi
     done
@@ -88,6 +148,7 @@ install_sel() {   # install_sel GROUP:PKG,PKG | GROUP ...
         yay -S --needed --noconfirm --answerclean None --answerdiff None --removemake "${aur[@]}" \
             || { echo "${r}yay failed${n}"; return 1; }
     fi
+    for p in "${repos[@]}"; do install_repo "$p" || failed=1; done
     for grp in "${todo[@]}"; do
         post=$DIR/$grp.post hook=$DIR/$grp.user
         [[ -f $post || -f $hook ]] || continue
@@ -95,6 +156,7 @@ install_sel() {   # install_sel GROUP:PKG,PKG | GROUP ...
         if [[ -f $post ]]; then sudo bash "$post" "$USER" || echo "${y}$grp: setup step reported errors${n}"; fi
         if [[ -f $hook ]]; then bash "$hook" || echo "${y}$grp: user setup step reported errors${n}"; fi
     done
+    if (( failed )); then echo "${y}Done with errors:${n} ${todo[*]}"; return 1; fi
     echo "${g}Done:${n} ${todo[*]}"
 }
 

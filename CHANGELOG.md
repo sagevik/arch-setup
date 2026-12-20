@@ -39,6 +39,9 @@
   package list (with descriptions), `NAME:PKG,PKG` on the command line, `--list NAME` shows a group.
   The `.post` hooks of audio-production and virtualization only act when their packages are installed.
 - `config/stow-skip.txt`: rofi, swaync and x removed (packages deleted from the dots).
+- drift moved from the base install to the optional `media` group. Optional groups can list git repos
+  (`repo:<name>`, a repos.conf entry with the new `optional` flag): arch-setup-apps clones and builds
+  them like the installer does (drift: `cargo install` into `~/.cargo/bin`).
 - Fix: without `~/.config/zsh` (e.g. dots clone failed) the zsh plugin step stopped the installer
   (`find | head` under pipefail) instead of warning and skipping.
 - `arch-setup-verify` checks the AUR packages and that the installer's sudoers drop-in is gone.

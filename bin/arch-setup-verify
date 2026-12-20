@@ -126,8 +126,12 @@ if (( ! SYSTEM )); then
     if command -v rustup >/dev/null 2>&1; then
         grep -q '^stable' <<<"$(rustup default 2>/dev/null)" && ok "rust: default toolchain stable" || bad "rust: no stable default (rustup default stable)"
     fi
-    [[ -x ~/.cargo/bin/drift ]] && ok "drift installed in ~/.cargo/bin" || bad "drift missing (cd ~/Develop/github/drift && cargo install --locked --path .)"
-    command -v yt-dlp >/dev/null && command -v mpv >/dev/null && ok "mpv + yt-dlp present (drift)" || bad "mpv or yt-dlp missing (drift needs both)"
+    if [[ -d ~/Develop/github/drift ]]; then
+        [[ -x ~/.cargo/bin/drift ]] && ok "drift installed in ~/.cargo/bin" || bad "drift missing (cd ~/Develop/github/drift && cargo install --locked --path .)"
+        command -v yt-dlp >/dev/null && command -v mpv >/dev/null && ok "mpv + yt-dlp present (drift)" || bad "mpv or yt-dlp missing (drift needs both)"
+    else
+        ok "drift not installed (optional: arch-setup-apps media)"
+    fi
     [[ -x ~/.local/bin/zk-graph ]] && ok "zk-graph installed in ~/.local/bin" || bad "zk-graph missing (cd ~/Develop/zk-graph-view && cargo build --release && install -Dm755 target/release/zk-graph ~/.local/bin/zk-graph)"
     for b in marks mango-ctl; do
         [[ -x ~/.local/bin/$b ]] && ok "$b installed in ~/.local/bin" || bad "$b missing (sources in ~/Develop/$b)"

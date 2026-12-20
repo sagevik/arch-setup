@@ -1,4 +1,5 @@
 # title: Media
-# VLC, OBS Studio, HandBrake, webcam tools, Spotify (spotify-launcher)
+# VLC, OBS Studio, HandBrake, webcam tools, Spotify (spotify-launcher), drift (YouTube Music TUI)
 vlc vlc-plugin-ffmpeg vlc-plugin-x264 obs-studio handbrake v4l-utils
 spotify-launcher
+repo:drift          # YouTube Music TUI, built from source (config/repos.conf)

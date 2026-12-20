@@ -221,6 +221,9 @@ setup_repos() {
         name=$(trim "$name") url=$(trim "$url") dest=$(trim "$dest")
         action=$(trim "$action") flags=$(trim "${flags-}")
         [[ -n $url ]] || { warn "$name: no URL in config/repos.conf, skipped"; continue; }
+        if [[ " $flags " == *" optional "* ]]; then
+            log "$name: optional, offered by arch-setup-apps"; continue
+        fi
         log "$name -> ~/$dest ($action${flags:+, $flags})"
         if (( DRY_RUN )); then continue; fi
         local priv=''; [[ $flags == *private* ]] && priv=1
