@@ -71,9 +71,9 @@ install_yay() {
     as_user "rm -rf '$build'"
 }
 
-# AUR packages of the base install, built by yay as the user. There is no sudo
-# password in the chroot, so for this step only the user may run pacman without
-# one (yay's `sudo pacman ...`); the drop-in is removed again right after.
+# AUR packages, built by yay as the user. There is no sudo password in the
+# chroot, so while yay runs the user may run pacman without one (yay's
+# `sudo pacman ...`); the drop-in is removed again right after.
 # One package at a time: a failed build only skips that package.
 AUR_SUDOERS=/etc/sudoers.d/99-arch-setup-aur
 
@@ -81,8 +81,23 @@ pending_aur() {   # pending_aur PKG...
     pending_add aur "AUR packages: $*" <<<"yay -S --needed --noconfirm $*"
 }
 
+aur_install() {   # aur_install PKG... -> AUR_FAILED=(...), status 1 if any failed
+    local p
+    AUR_FAILED=()
+    if ! pacman -Qq yay >/dev/null 2>&1 && (( ! DRY_RUN )); then AUR_FAILED=("$@"); return 1; fi
+    printf '%s ALL=(root) NOPASSWD: /usr/bin/pacman\n' "$USERNAME" | put "$AUR_SUDOERS" 440
+    for p in "$@"; do
+        as_user "yay -S --needed --noconfirm --answerclean None --answerdiff None --removemake '$p'" \
+            || { warn "AUR package $p failed to build or install"; AUR_FAILED+=("$p"); }
+    done
+    run rm -f "$AUR_SUDOERS"
+    as_user 'rm -rf "$HOME/.cache/yay"'
+    (( ${#AUR_FAILED[@]} == 0 ))
+}
+
+# Base install AUR packages (config/packages/aur.txt).
 install_aur() {
-    local all=() todo=() failed=() p
+    local all=() todo=() p
     mapfile -t all < <(read_list "$ARCH_SETUP_ROOT/config/packages/aur.txt")
     (( ${#all[@]} )) || return 0
     for p in "${all[@]}"; do pacman -Qq "$p" >/dev/null 2>&1 || todo+=("$p"); done
@@ -93,13 +108,71 @@ install_aur() {
         return 0
     fi
     info "Installing AUR packages with yay: ${todo[*]}"
-    printf '%s ALL=(root) NOPASSWD: /usr/bin/pacman\n' "$USERNAME" | put "$AUR_SUDOERS" 440
-    for p in "${todo[@]}"; do
-        as_user "yay -S --needed --noconfirm --answerclean None --answerdiff None --removemake '$p'" \
-            || { warn "AUR package $p failed to build or install"; failed+=("$p"); }
-    done
-    run rm -f "$AUR_SUDOERS"
-    as_user 'rm -rf "$HOME/.cache/yay"'
-    (( ${#failed[@]} )) && pending_aur "${failed[@]}"
+    aur_install "${todo[@]}" || pending_aur "${AUR_FAILED[@]}"
+    return 0
+}
+
+# ---------------------------------------------------------------- optional groups
+# SOFTWARE=base (default): optional groups are chosen after the first login.
+# SOFTWARE=full: every group in config/packages/optional/ is installed now
+# (official packages, AUR packages, repo:<name> git repos). Their .post/.user
+# setup hooks need the running system and a login session, so they run from an
+# arch-setup-post item on the first login. A group with failures gets its own
+# item (arch-setup-apps <group> installs what is still missing).
+OPT_DIR=$ARCH_SETUP_ROOT/config/packages/optional
+
+optional_groups() { local f; for f in "$OPT_DIR"/*.txt; do [[ -e $f ]] && basename "$f" .txt; done; }
+optional_title()  { sed -n 's/^# title: //p' "$OPT_DIR/$1.txt" | head -n1; }
+
+optional_repo() {   # optional_repo NAME: clone + build a repos.conf entry
+    local line n url dest action flags
+    while IFS= read -r line; do
+        IFS='|' read -r n url dest action flags <<<"$line"
+        [[ $(trim "$n") == "$1" ]] || continue
+        url=$(trim "$url") dest=$(trim "$dest") action=$(trim "$action") flags=$(trim "${flags-}")
+        log "$1 -> ~/$dest ($action)"
+        (( DRY_RUN )) && return 0
+        sync_repo "$1" "$url" "$dest" "" "$flags" || { warn "$1: clone failed"; return 1; }
+        build_repo "$1" "$dest" "$action"
+        return 0
+    done < <(repo_lines)
+    warn "repo:$1 is not in config/repos.conf"; return 1
+}
+
+install_optional_all() {
+    if [[ ${SOFTWARE:-base} != full ]]; then
+        log "base install: optional groups are offered after the first login (arch-setup-apps)"
+        return 0
+    fi
+    local grp p ok hooks=() repo=() aur=() git=()
+    info "Full install: all optional groups"
+    declare -A in_repo=()
+    while read -r p; do in_repo[$p]=1; done < <(pacman -Slq 2>/dev/null || true)
+    while read -r grp; do
+        repo=() aur=() git=() ok=1
+        for p in $(read_list "$OPT_DIR/$grp.txt"); do
+            if [[ $p == repo:* ]]; then git+=("${p#repo:}")
+            elif pacman -Qq "$p" >/dev/null 2>&1; then continue
+            elif [[ -n ${in_repo[$p]-} ]] || (( DRY_RUN && ${#in_repo[@]} == 0 )); then repo+=("$p")
+            else aur+=("$p"); fi
+        done
+        info "Optional: $grp ($(optional_title "$grp"))"
+        if (( ${#repo[@]} )) && ! run pacman -S --needed --noconfirm "${repo[@]}"; then
+            warn "$grp: pacman failed"; ok=0
+        fi
+        if (( ${#aur[@]} )); then
+            log "AUR: ${aur[*]}"
+            aur_install "${aur[@]}" || ok=0
+        fi
+        for p in "${git[@]}"; do optional_repo "$p" || ok=0; done
+        [[ -f $OPT_DIR/$grp.post || -f $OPT_DIR/$grp.user ]] && hooks+=("$grp")
+        if (( ! ok )); then
+            pending_add "optional-$grp" "Optional group $grp: install what failed" <<<"arch-setup-apps $grp"
+        fi
+    done < <(optional_groups)
+    if (( ${#hooks[@]} )); then
+        pending_add optional-setup "Set up optional software (services, groups): ${hooks[*]}" \
+            <<<"arch-setup-apps --setup ${hooks[*]}"
+    fi
     return 0
 }

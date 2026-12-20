@@ -15,7 +15,11 @@ cd arch-setup
 ./install.sh
 ```
 
-Mode, disk, hostname, username, password asked for at the start of install.
+Mode, disk, hostname, username, software and password asked for at the start of install.
+Software: **base** = the base install, optional groups chosen after the first login
+(`arch-setup-apps`); **full** = everything, all optional groups installed during setup (their setup
+steps, e.g. libvirt or the Jottacloud daemon, and anything that failed are offered by
+`arch-setup-post` on the first login). Non-interactive: `--software base|full`.
 Root gets the same password as the user.
 
 ## What it builds
@@ -27,7 +31,7 @@ Root gets the same password as the user.
 | Snapshots | snapper + snap-pac: pre/post pair around every pacman run, max 10. Kernels are inside `@`, so every snapshot boots its own kernel |
 | Kernels | linux + linux-zen, default (busybox) initramfs + overlayfs hook for snapshot boots |
 | Login | tty1 prompt (username + password) → Mango starts via `/etc/zsh/zlogin` |
-| Packages | base install = `PACKAGE_GROUPS` (`config/packages/*.txt`): system, the Mango session and everything its autostart/keybinds/scripts use (browser, screenshots, clipboard history, notes with zk, fuzzel, ...), dev tools, printing, Syncthing + hardware packages. Optional groups (`config/packages/optional/`: audio production, media (incl. Spotify and drift), virtualization, dev extras (incl. Code - OSS), CLI/desktop extras, VPN (openconnect), backup (Jottacloud, paid subscription), compat libraries) are offered after the first login: `arch-setup-apps`, whole groups or single packages (`p NUMBER` in the menu, `NAME:PKG,PKG` on the command line) |
+| Packages | base install = `PACKAGE_GROUPS` (`config/packages/*.txt`): system, the Mango session and everything its autostart/keybinds/scripts use (browser, screenshots, clipboard history, notes with zk, fuzzel, ...), dev tools, printing, Syncthing + hardware packages. Optional groups (`config/packages/optional/`: audio production, media (incl. Spotify and drift), virtualization, dev extras (incl. Code - OSS), CLI/desktop extras, VPN (openconnect), backup (Jottacloud, paid subscription), compat libraries) are offered after the first login (full install: installed during setup): `arch-setup-apps`, whole groups or single packages (`p NUMBER` in the menu, `NAME:PKG,PKG` on the command line) |
 | Services | NetworkManager, bluetooth, ufw (+ Syncthing LAN and libvirt bridge rules), avahi, CUPS, TLP (60/80 charge thresholds), paccache, reflector; libvirt sockets come with the virtualization group |
 | User | XDG dirs (Desktop, Documents, Downloads, ...), `~/dots` stowed, Rust stable toolchain (`rustup default stable`), zsh plugins via `~/.config/zsh/install_zsh_plugins`, `~/scripts` (its `bin/` on PATH via `/etc/profile.d/arch-setup-path.sh`), marks + mango-ctl cloned to `~/Develop` and installed to `~/.local/bin`, zk-graph-view built in `~/Develop/zk-graph-view` (`cargo build --release`) and installed as `~/.local/bin/zk-graph`, nvim config in `~/Develop/nvim` (linked to `~/.config/nvim`), wallpapers in `~/Pictures/wallpapers` (a random one copied to `.current` for the first boot) |
 | NVIDIA | Turing+ only: `nvidia-open-dkms nvidia-utils opencl-nvidia libva-nvidia-driver` + headers for each kernel + `pahole` (BTF, needed for the DKMS build); DKMS build checked per kernel (logs to `/var/log/arch-setup/nvidia-dkms-*` on failure); kms hook dropped, iGPU driver in `MODULES`; runtime D3 udev rule (+ `NVreg_DynamicPowerManagement=0x02` on Turing). Mango runs on the iGPU; both GPUs only when a display is on an NVIDIA output at login. `gpu-run`/`prime-run <app>` for offload. No lib32 (no multilib) |

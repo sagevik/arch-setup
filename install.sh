@@ -30,7 +30,7 @@ source "$ARCH_SETUP_ROOT/lib/user.sh"
 RUN_DIR=/run/arch-setup
 STATE=$RUN_DIR/state
 LOG=$RUN_DIR/install.log
-MODE='' DISK='' HOSTNAME_SET='' USERNAME='' USER_PASS='' OLD_ROOT='' GIT_TOKEN='' FS_UUID=''
+MODE='' SOFTWARE='' DISK='' HOSTNAME_SET='' USERNAME='' USER_PASS='' OLD_ROOT='' GIT_TOKEN='' FS_UUID=''
 
 usage() {
     cat <<EOF
@@ -39,6 +39,8 @@ Usage: ./install.sh [options]
   --disk /dev/X           target disk
   --host NAME             hostname (otherwise asked)
   --user NAME             username (otherwise asked)
+  --software base|full    base: optional apps chosen after the first login;
+                          full: everything incl. all optional groups (otherwise asked)
   --dry-run               print the plan, change nothing
   -h, --help
 EOF
@@ -53,6 +55,7 @@ while (($#)); do
         --disk) DISK=$2; shift ;;
         --host) HOSTNAME_SET=$2; shift ;;
         --user) USERNAME=$2; shift ;;
+        --software) SOFTWARE=$2; shift ;;
         --dry-run) DRY_RUN=1 ;;
         -h|--help) usage; exit 0 ;;
         *) usage; die "unknown option: $1" ;;
@@ -95,6 +98,13 @@ ask_questions() {
         check_reinstall   # read-only checks, refuses if @home is missing
     fi
     ask_username
+    if [[ -z $SOFTWARE ]]; then
+        SOFTWARE=$(choose "Software" \
+            "base: base install, optional apps chosen after the first login" \
+            "full: everything, incl. all optional groups")
+        SOFTWARE=${SOFTWARE%%:*}
+    fi
+    [[ $SOFTWARE == base || $SOFTWARE == full ]] || die "--software must be base or full"
     (( DRY_RUN )) || USER_PASS=$(ask_secret "Password for $USERNAME (also set for root)")
 
     if repos_need_token && (( ! DRY_RUN )); then
@@ -131,6 +141,11 @@ confirm() {
     log "hostname:   $HOSTNAME_SET (dotfiles: <pkg>_$HOSTNAME_SET used instead of <pkg> where present)"
     log "login:      tty1 prompt (username + password), then Mango"
     log "user:       $USERNAME (uid $USER_UID)"
+    if [[ $SOFTWARE == full ]]; then
+        log "software:   full (base + all optional groups; setup steps and failures on the first login)"
+    else
+        log "software:   base (optional groups offered after the first login: arch-setup-apps)"
+    fi
     print_hw
     if [[ $MODE == fresh ]]; then
         log "layout:     ${ESP_SIZE} ESP (/efi) + btrfs (${SUBVOLS[*]})"
@@ -147,6 +162,7 @@ confirm() {
 write_install_env() {
     put "$MNT/opt/arch-setup/state/install.env" 600 <<EOF
 MODE=$MODE
+SOFTWARE=$SOFTWARE
 HOSTNAME_SET=$HOSTNAME_SET
 USERNAME=$USERNAME
 USER_UID=$USER_UID
@@ -169,7 +185,7 @@ main() {
         info "Dry run: disk plan"
         if [[ $MODE == fresh ]]; then disk_fresh; else disk_reinstall; fi
         info "Dry run: package and dotfile plan"
-        "$ARCH_SETUP_ROOT/setup.sh" --dry-run --plan --host "$HOSTNAME_SET" --user "$USERNAME"
+        "$ARCH_SETUP_ROOT/setup.sh" --dry-run --plan --host "$HOSTNAME_SET" --user "$USERNAME" --software "$SOFTWARE"
         teardown
         exit 0
     fi

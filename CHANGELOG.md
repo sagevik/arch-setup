@@ -39,6 +39,11 @@
   package list (with descriptions), `NAME:PKG,PKG` on the command line, `--list NAME` shows a group.
   The `.post` hooks of audio-production and virtualization only act when their packages are installed.
 - `config/stow-skip.txt`: rofi, swaync and x removed (packages deleted from the dots).
+- Install choice "software": `base` (as before: optional groups after the first login) or `full`
+  (everything: all optional groups installed in the new setup step `optional`, official, AUR and git
+  repos). In a full install the groups' setup hooks run from the `optional-setup` item on the first
+  login (`arch-setup-apps --setup ...`), and each group with failures gets an `optional-<group>` item.
+  Stored as `SOFTWARE` in `state/install.env`; `install.sh --software`, `setup.sh --software`.
 - drift moved from the base install to the optional `media` group. Optional groups can list git repos
   (`repo:<name>`, a repos.conf entry with the new `optional` flag): arch-setup-apps clones and builds
   them like the installer does (drift: `cargo install` into `~/.cargo/bin`).

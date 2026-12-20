@@ -15,12 +15,13 @@ for m in common hw disk base packages nvidia system boot user; do
     source "$ARCH_SETUP_ROOT/lib/$m.sh"
 done
 
-CHROOT=0 PLAN=0 ONLY='' HOST_ARG='' USER_ARG=''
-STEPS=(config packages nvidia groups files services boot dotfiles yay snapshots finish)
+CHROOT=0 PLAN=0 ONLY='' HOST_ARG='' USER_ARG='' SOFTWARE_ARG=''
+STEPS=(config packages nvidia groups files services boot dotfiles yay optional snapshots finish)
 
 usage() {
     cat <<EOF
-Usage: setup.sh [--chroot] [--only step1,step2] [--host NAME] [--user NAME] [--dry-run] [--plan]
+Usage: setup.sh [--chroot] [--only step1,step2] [--host NAME] [--user NAME]
+                [--software base|full] [--dry-run] [--plan]
 Steps: ${STEPS[*]}
 EOF
 }
@@ -31,6 +32,7 @@ while (($#)); do
         --only) ONLY=$2; shift ;;
         --host) HOST_ARG=$2; shift ;;
         --user) USER_ARG=$2; shift ;;
+        --software) SOFTWARE_ARG=$2; shift ;;
         --dry-run) DRY_RUN=1 ;;
         --plan) PLAN=1 DRY_RUN=1 ;;
         -h|--help) usage; exit 0 ;;
@@ -53,6 +55,8 @@ fi
 HOSTNAME_SET=${HOST_ARG:-${HOSTNAME_SET:-$(cat /etc/hostname 2>/dev/null || echo archlinux)}}
 USERNAME=${USER_ARG:-${USERNAME:-$(id -nu 1000 2>/dev/null || echo user)}}
 valid_username "$USERNAME" || die "Invalid username: $USERNAME"
+SOFTWARE=${SOFTWARE_ARG:-${SOFTWARE:-base}}
+[[ $SOFTWARE == base || $SOFTWARE == full ]] || die "--software must be base or full"
 if [[ -f $STATE_DIR/hw.env ]]; then
     # shellcheck source=/dev/null
     source "$STATE_DIR/hw.env"
@@ -71,9 +75,12 @@ step_services()  { enable_services; }
 step_boot()      { setup_boot; }
 step_dotfiles()  { user_base_dirs; user_rust; setup_repos; user_sysfiles; user_zsh_plugins; user_xdg_dirs; user_wallpaper; }
 step_yay()       { install_yay; install_aur; }
+step_optional()  { install_optional_all; }
 step_snapshots() { setup_snapshots; }
-# Optional groups are chosen after the first login (arch-setup-post item).
+# Base install: optional groups are chosen after the first login (arch-setup-post
+# item). Full install: they were installed in step optional.
 offer_optional() {
+    [[ $SOFTWARE == full ]] && return 0
     compgen -G "$ARCH_SETUP_ROOT/config/packages/optional/*.txt" >/dev/null || return 0
     pending_add optional-software "Optional software: choose groups to install (later: arch-setup-apps)" <<<"arch-setup-apps"
 }
@@ -88,7 +95,7 @@ step_finish() {
 }
 
 plan() {
-    info "Host: $HOSTNAME_SET, user: $USERNAME"
+    info "Host: $HOSTNAME_SET, user: $USERNAME, software: $SOFTWARE"
     print_hw
     local pkgs=()
     mapfile -t pkgs < <(collect_repo_packages)
@@ -98,9 +105,14 @@ plan() {
         info "NVIDIA driver${NVIDIA_GEN:+ ($NVIDIA_GEN)}"; nvidia_packages | tr '\n' ' '; echo
     fi
     info "AUR packages (yay): $(read_list "$ARCH_SETUP_ROOT/config/packages/aur.txt" | tr '\n' ' ')"
-    info "Optional groups (offered after the first login)"
+    if [[ $SOFTWARE == full ]]; then
+        info "Optional groups (full install: all installed now, setup steps on the first login)"
+    else
+        info "Optional groups (offered after the first login)"
+    fi
     local f; for f in "$ARCH_SETUP_ROOT"/config/packages/optional/*.txt; do
-        printf '  %-18s %s\n' "$(basename "$f" .txt)" "$(sed -n 's/^# title: //p' "$f")"
+        printf '  %-18s %-40s %s\n' "$(basename "$f" .txt)" "$(sed -n 's/^# title: //p' "$f")" \
+            "$( [[ $SOFTWARE == full ]] && read_list "$f" | tr '\n' ' ')"
     done
     info "Repositories"
     local line; while IFS= read -r line; do log "$line"; done < <(repo_lines)
