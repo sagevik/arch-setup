@@ -1,0 +1,4 @@
+# title: Media
+# VLC, OBS Studio, HandBrake, webcam tools, Spotify (spotify-launcher)
+vlc vlc-plugin-ffmpeg vlc-plugin-x264 obs-studio handbrake v4l-utils
+spotify-launcher

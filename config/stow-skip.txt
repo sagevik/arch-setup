@@ -1,7 +1,4 @@
 # Stow packages in ~/dots that are never deployed
 qt6ct
-rofi
-x
-swaync
 # not stow packages: copied to / by arch-setup-sysfiles (also system_<host>)
 system

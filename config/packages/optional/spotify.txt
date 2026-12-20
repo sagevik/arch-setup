@@ -1,3 +1,0 @@
-# title: Spotify
-# Spotify desktop client (spotify-launcher)
-spotify-launcher

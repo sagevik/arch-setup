@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
-# arch-setup-apps: install optional software groups after the base install.
+# arch-setup-apps: install optional software after the base install.
 #
 # Groups are config/packages/optional/<name>.txt (first lines: "# title: ..."
-# and a description comment). Packages that are not in the official repos are
-# built from the AUR with yay. A <name>.post next to it runs as root after the
-# packages (services, groups), then <name>.user runs as you (user services).
-# Offered once on the first login through
-# arch-setup-post; run it again any time, on any machine, to add more.
-# Groups whose packages are all installed are shown as installed and skipped;
-# partly installed groups only get their missing packages.
+# and a description comment). Install a whole group or only some of its
+# packages. Packages that are not in the official repos are built from the AUR
+# with yay. A <name>.post next to it runs as root after the packages (services,
+# groups), then <name>.user runs as you (user services); both check what is
+# installed, so they also fit a partial selection.
+# Offered once on the first login through arch-setup-post; run it again any
+# time, on any machine, to add more. Installed packages are never reinstalled.
 #
-#   arch-setup-apps            choose interactively
-#   arch-setup-apps NAME ...   install these groups
-#   arch-setup-apps --list     show groups and their state
+#   arch-setup-apps                       choose interactively
+#   arch-setup-apps NAME ...              install these groups (missing packages)
+#   arch-setup-apps NAME:PKG,PKG ...      install only these packages of a group
+#   arch-setup-apps --list                show groups and their state
+#   arch-setup-apps --list NAME           show a group's packages
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
@@ -27,39 +29,55 @@ mapfile -t OPT < <(find "$DIR" -maxdepth 1 -name '*.txt' -printf '%f\n' 2>/dev/n
 title() { sed -n 's/^# title: //p' "$DIR/$1.txt" | head -n1; }
 descr() { sed -n '2s/^# *//p' "$DIR/$1.txt"; }
 pkgs()  { sed -e 's/#.*//' "$DIR/$1.txt" | tr -s '[:space:]' '\n' | sed '/^$/d'; }
+have()  { pacman -Qq "$1" >/dev/null 2>&1; }
 state() {   # installed | partly | -
-    local p have=0 all=0
-    for p in $(pkgs "$1"); do all=$((all + 1)); pacman -Qq "$p" >/dev/null 2>&1 && have=$((have + 1)); done
-    if (( have == all )); then echo installed; elif (( have )); then echo partly; else echo -; fi
+    local p inst=0 all=0
+    for p in $(pkgs "$1"); do all=$((all + 1)); have "$p" && inst=$((inst + 1)); done
+    if (( inst == all )); then echo installed; elif (( inst )); then echo partly; else echo -; fi
+}
+missing() { local p; for p in $(pkgs "$1"); do have "$p" || echo "$p"; done; }
+in_group() { pkgs "$1" | grep -qx -- "$2"; }
+
+# Package descriptions: official repos from the sync database, else "AUR".
+declare -A PDESC=()
+load_descr() {   # load_descr GROUP
+    local p k v name=''
+    [[ -n ${PDESC["@$1"]-} ]] && return 0
+    while IFS= read -r line; do
+        k=${line%%:*}; v=${line#*: }
+        case ${k%% *} in
+            Name) name=$v ;;
+            Description) [[ -n $name ]] && PDESC[$name]=$v ;;
+        esac
+    done < <(pkgs "$1" | xargs pacman -Si 2>/dev/null)
+    for p in $(pkgs "$1"); do [[ -n ${PDESC[$p]-} ]] || PDESC[$p]='(AUR)'; done
+    PDESC["@$1"]=1
 }
 
-show() {
-    local i s mark
-    echo "${b}Optional software${n}"
-    for i in "${!OPT[@]}"; do
-        s=$(state "${OPT[i]}")
-        mark=' '; [[ ${SEL[i]-0} == 1 ]] && mark='x'
-        [[ $s == installed ]] && mark='✓'
-        case $s in installed) s="${g}installed${n}" ;; partly) s="${y}partly installed${n}" ;; *) s='' ;; esac
-        printf ' [%s] %2d  %s%-17s%s %s %s\n     %s%s%s\n' "$mark" "$((i + 1))" "$b" "${OPT[i]}" "$n" "$(title "${OPT[i]}")" "$s" "$d" "$(descr "${OPT[i]}")" "$n"
-    done
-}
-
-install_groups() {   # install_groups NAME...
-    local grp p want=() aur=() post hook todo=()
-    for grp in "$@"; do
+install_sel() {   # install_sel GROUP:PKG,PKG | GROUP ...
+    local arg grp p list want=() aur=() todo=() post hook
+    for arg in "$@"; do
+        grp=${arg%%:*}
         [[ -f $DIR/$grp.txt ]] || { echo "${r}unknown group: $grp${n}"; return 1; }
-        if [[ $(state "$grp") == installed ]]; then
-            echo "${g}$grp${n}: already installed, skipped"; continue
+        if [[ $arg == *:* ]]; then
+            list=()
+            IFS=',' read -r -a list <<<"${arg#*:}"
+            for p in "${list[@]}"; do
+                in_group "$grp" "$p" || { echo "${r}$p is not in group $grp${n}"; return 1; }
+            done
+        else
+            mapfile -t list < <(pkgs "$grp")
         fi
-        todo+=("$grp")
-        for p in $(pkgs "$grp"); do
-            pacman -Qq "$p" >/dev/null 2>&1 && continue          # already in place
+        local added=0
+        for p in "${list[@]}"; do
+            [[ -n $p ]] || continue
+            have "$p" && continue
+            added=1
             if pacman -Si "$p" >/dev/null 2>&1; then want+=("$p"); else aur+=("$p"); fi
         done
+        if (( added )); then todo+=("$grp"); else echo "${g}$grp${n}: already installed, skipped"; fi
     done
     (( ${#todo[@]} )) || { echo "Nothing to install."; return 0; }
-    set -- "${todo[@]}"
     if (( ${#want[@]} )); then
         echo "${b}==> pacman: ${want[*]}${n}"
         sudo pacman -S --needed --noconfirm "${want[@]}" || { echo "${r}pacman failed${n}"; return 1; }
@@ -70,48 +88,127 @@ install_groups() {   # install_groups NAME...
         yay -S --needed --noconfirm --answerclean None --answerdiff None --removemake "${aur[@]}" \
             || { echo "${r}yay failed${n}"; return 1; }
     fi
-    for grp in "$@"; do
+    for grp in "${todo[@]}"; do
         post=$DIR/$grp.post hook=$DIR/$grp.user
         [[ -f $post || -f $hook ]] || continue
         echo "${b}==> setup: $grp${n}"
         if [[ -f $post ]]; then sudo bash "$post" "$USER" || echo "${y}$grp: setup step reported errors${n}"; fi
         if [[ -f $hook ]]; then bash "$hook" || echo "${y}$grp: user setup step reported errors${n}"; fi
     done
-    echo "${g}Done:${n} $*"
+    echo "${g}Done:${n} ${todo[*]}"
+}
+
+# ---- interactive selection ------------------------------------------------
+# SEL[i] = space-separated packages chosen in group OPT[i] (only missing ones).
+declare -a SEL=()
+count() { local -a a; read -r -a a <<<"${1-}"; echo "${#a[@]}"; }
+
+show_groups() {
+    local i s mark nmiss nsel
+    echo "${b}Optional software${n}"
+    for i in "${!OPT[@]}"; do
+        s=$(state "${OPT[i]}")
+        nmiss=$(missing "${OPT[i]}" | wc -l); nsel=$(count "${SEL[i]-}")
+        mark=' '
+        if [[ $s == installed ]]; then mark='✓'
+        elif (( nsel && nsel == nmiss )); then mark='x'
+        elif (( nsel )); then mark='~'; fi
+        case $s in installed) s="${g}installed${n}" ;; partly) s="${y}partly installed${n}" ;; *) s='' ;; esac
+        (( nsel && nsel < nmiss )) && s+=" ${y}($nsel of $nmiss selected)${n}"
+        printf ' [%s] %2d  %s%-17s%s %s %s\n     %s%s%s\n' "$mark" "$((i + 1))" "$b" "${OPT[i]}" "$n" \
+            "$(title "${OPT[i]}")" "$s" "$d" "$(descr "${OPT[i]}")" "$n"
+    done
+}
+
+pick_packages() {   # pick_packages INDEX: edit SEL[INDEX]
+    local i=$1 grp=${OPT[$1]} line t j p mark
+    local -a P
+    mapfile -t P < <(pkgs "$grp")
+    load_descr "$grp"
+    while :; do
+        clear 2>/dev/null || true
+        echo "${b}$(title "$grp")${n} ${d}($grp)${n}"
+        for j in "${!P[@]}"; do
+            p=${P[j]}
+            if have "$p"; then mark='✓'
+            elif [[ " ${SEL[i]-} " == *" $p "* ]]; then mark='x'
+            else mark=' '; fi
+            printf ' [%s] %2d  %-28s %s%s%s\n' "$mark" "$((j + 1))" "$p" "$d" "${PDESC[$p]-}" "$n"
+        done
+        echo
+        echo "  numbers toggle   a = all   n = none   Enter = back"
+        read -r -p "> " line || return 0
+        case $line in
+            '') return 0 ;;
+            a|A) SEL[i]=$(missing "$grp" | tr '\n' ' ') ;;
+            n|N) SEL[i]='' ;;
+            *)
+                for t in $line; do
+                    [[ $t =~ ^[0-9]+$ ]] && (( t >= 1 && t <= ${#P[@]} )) || continue
+                    p=${P[t - 1]}
+                    have "$p" && continue
+                    if [[ " ${SEL[i]-} " == *" $p "* ]]; then
+                        SEL[i]=$(tr ' ' '\n' <<<"${SEL[i]}" | grep -vx -- "$p" | tr '\n' ' ')
+                    else
+                        SEL[i]="${SEL[i]-} $p"
+                    fi
+                done ;;
+        esac
+        SEL[i]=$(tr -s ' ' <<<"${SEL[i]-}" | sed 's/^ //; s/ $//')
+    done
 }
 
 case ${1-} in
-    --list|-l) SEL=(); show; exit 0 ;;
+    --list|-l)
+        if [[ -n ${2-} ]]; then
+            [[ -f $DIR/$2.txt ]] || { echo "unknown group: $2" >&2; exit 1; }
+            load_descr "$2"
+            echo "${b}$(title "$2")${n} ${d}($2)${n}"
+            for p in $(pkgs "$2"); do
+                if have "$p"; then m='✓'; else m=' '; fi
+                printf ' [%s] %-28s %s%s%s\n' "$m" "$p" "$d" "${PDESC[$p]-}" "$n"
+            done
+        else
+            show_groups
+        fi
+        exit 0 ;;
     -h|--help) sed -n '2,/^set /{/^#/p}' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     '') ;;
-    *) install_groups "$@"; exit ;;
+    *) install_sel "$@"; exit ;;
 esac
 
-SEL=()
 while :; do
     clear 2>/dev/null || true
-    show
+    show_groups
     echo
-    echo "  numbers toggle (e.g. 1 3; ✓ = installed, skipped)   a = all not installed   Enter = install selected   q = quit"
+    echo "  numbers toggle whole groups (e.g. 1 3)   p NUMBER = pick packages in a group"
+    echo "  a = all not installed   Enter = install selected   q = quit      [x] all  [~] some  [✓] installed"
     read -r -p "> " line || exit 0
     case $line in
         q|Q) exit 0 ;;
-        a|A) for i in "${!OPT[@]}"; do [[ $(state "${OPT[i]}") == installed ]] || SEL[i]=1; done ;;
+        a|A) for i in "${!OPT[@]}"; do SEL[i]=$(missing "${OPT[i]}" | tr '\n' ' '); done ;;
+        p*|P*)
+            t=${line#[pP]}; t=${t// /}
+            [[ $t =~ ^[0-9]+$ ]] && (( t >= 1 && t <= ${#OPT[@]} )) && pick_packages $((t - 1)) ;;
         '')
-            chosen=()
-            for i in "${!OPT[@]}"; do [[ ${SEL[i]-0} == 1 ]] && chosen+=("${OPT[i]}"); done
-            if (( ${#chosen[@]} == 0 )); then
+            args=()
+            for i in "${!OPT[@]}"; do
+                [[ -n ${SEL[i]-} ]] || continue
+                sel=$(tr -s ' ' <<<"${SEL[i]}" | sed 's/^ //; s/ $//')
+                [[ -n $sel ]] && args+=("${OPT[i]}:${sel// /,}")
+            done
+            if (( ${#args[@]} == 0 )); then
                 read -r -p "Nothing selected. Quit? [Y/n] " yn
                 [[ ${yn:-y} == [nN]* ]] && continue
                 exit 0
             fi
-            install_groups "${chosen[@]}"; exit ;;
+            install_sel "${args[@]}"; exit ;;
         *)
             for t in $line; do
                 [[ $t =~ ^[0-9]+$ ]] && (( t >= 1 && t <= ${#OPT[@]} )) || continue
                 i=$((t - 1))
                 [[ $(state "${OPT[i]}") == installed ]] && continue   # nothing to add
-                [[ ${SEL[i]-0} == 1 ]] && SEL[i]=0 || SEL[i]=1
+                if [[ -n ${SEL[i]-} ]]; then SEL[i]=''; else SEL[i]=$(missing "${OPT[i]}" | tr '\n' ' '); fi
             done ;;
     esac
 done

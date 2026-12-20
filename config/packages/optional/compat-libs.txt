@@ -1,4 +1,3 @@
 # title: Compat libraries
-# libpng12, libxml2-so.2-compat (AUR) for older prebuilt binaries
+# libpng12 (AUR) for older prebuilt binaries
 libpng12
-libxml2-so.2-compat

@@ -1,3 +1,4 @@
 # title: Dev extras
-# Database GUIs, PlatformIO udev rules, packaging and misc tools
+# Code - OSS (open source VS Code), database GUIs, PlatformIO udev rules, packaging and misc tools
+code
 dbeaver sqlitebrowser platformio-core-udev namcap rpmextract symlinks tokei tidy websocat

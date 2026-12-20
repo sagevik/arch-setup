@@ -51,7 +51,7 @@ user_sysfiles() {
 # which clones the plugins into ~/.config/zsh/plugins. Runs after stow.
 user_zsh_plugins() {
     local zdir="/home/$USERNAME/.config/zsh" script
-    script=$(find -L "$zdir" -maxdepth 1 -type f -name 'install_zsh_plugins*' 2>/dev/null | head -n1)
+    script=$(find -L "$zdir" -maxdepth 1 -type f -name 'install_zsh_plugins*' 2>/dev/null | head -n1 || true)
     if [[ -z $script ]]; then warn "no install_zsh_plugins script in ~/.config/zsh, skipping zsh plugins"; return 0; fi
     info "zsh plugins (${script##*/})"
     # Executable: run directly. Otherwise use its shebang interpreter, else zsh.

@@ -12,9 +12,9 @@
 - `~/.local/share/applications` is created before stowing.
 - repos.conf action `run:<command>`; the scripts repo runs `apps/install.sh apps` after cloning, so the
   web app launchers (discord, chatgpt, ...) get their desktop entries.
-- zk-graph-view: cloned from `https://github.com/sagevik/zk-graph-view.git` to `~/Develop/zk-graph-view`,
-  built with `cargo install --locked --path .` (binary `zk-graph` in `~/.cargo/bin`; linking it into
-  `~/.local/bin` stays manual).
+- zk-graph-view (base install, next to zk): cloned from `https://github.com/sagevik/zk-graph-view.git` to
+  `~/Develop/zk-graph-view`, `cargo build --release`, then `install -Dm755 target/release/zk-graph
+  ~/.local/bin/zk-graph`.
 - dots and scripts are cloned from GitHub (`github.com/sagevik/{dots,scripts}.git`); origin is then set to
   SSH (`git@github.com:sagevik/...`) via the new repos.conf flag `remote=<url>`. Re-runs pull over HTTPS.
 - `zathura-pdf-mupdf` instead of `zathura-pdf-poppler` (EPUB for the ebook script); `python` in the base
@@ -30,7 +30,17 @@
   `<group>.user` hook runs as the user after the root `.post` hook.
 - New optional groups: `backup` (jotta-cli, AUR; Jottacloud is a paid subscription service):
   `loginctl enable-linger <user>` so jottad starts at boot, then `run_jottad` as the user; log in with
-  `jotta-cli login`. `compat-libs` (libpng12, libxml2-so.2-compat, AUR).
+  `jotta-cli login`. `compat-libs` (libpng12, AUR).
+- Optional group `work-vpn` renamed `vpn` (title "VPN"): `openconnect` itself (several VPN protocols)
+  plus `globalprotect-openconnect` (GlobalProtect GUI with SAML login).
+- Optional groups: `spotify` merged into `media-tools`, renamed `media` (title "Media"); `code`
+  (Code - OSS) added to `dev-extras`.
+- `arch-setup-apps` installs single packages of a group: `p NUMBER` in the menu opens the group's
+  package list (with descriptions), `NAME:PKG,PKG` on the command line, `--list NAME` shows a group.
+  The `.post` hooks of audio-production and virtualization only act when their packages are installed.
+- `config/stow-skip.txt`: rofi, swaync and x removed (packages deleted from the dots).
+- Fix: without `~/.config/zsh` (e.g. dots clone failed) the zsh plugin step stopped the installer
+  (`find | head` under pipefail) instead of warning and skipping.
 - `arch-setup-verify` checks the AUR packages and that the installer's sudoers drop-in is gone.
 
 ## 0.1 (2026-12-16)

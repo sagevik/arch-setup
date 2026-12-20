@@ -1,3 +1,6 @@
 # Run as root by arch-setup-apps after the packages: $1 = user.
-usermod -aG realtime "$1"
-echo "Log out and in again for the realtime group to apply."
+# Only with realtime-privileges (the group may be installed partly).
+if getent group realtime >/dev/null; then
+    usermod -aG realtime "$1"
+    echo "Log out and in again for the realtime group to apply."
+fi
