@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# mango-session: start Mango with a proper session environment.
+# Started from /etc/zsh/zlogin after you log in on tty1 (username + password),
+# once the user's zsh login files have run, so PATH and everything from
+# ~/.config/zsh/.zprofile is already exported.
+#
+# Hybrid iGPU + NVIDIA laptops (/dev/dri/igpu, /dev/dri/dgpu from
+# /etc/udev/rules.d/61-arch-setup-gpu.rules). The iGPU is always listed first,
+# so it renders and drives the panel.
+#   - The dGPU has its own outputs (ports wired to NVIDIA, e.g. HDMI/USB-C/dock
+#     on some laptops): both GPUs go to Mango from the start, so a display
+#     plugged in later works without re-login. NVIDIA EGL stays visible
+#     (Mango needs it to drive those outputs).
+#   - The dGPU has no outputs (render-only): iGPU only, and NVIDIA's EGL vendor
+#     is hidden from the session so the dGPU can power off. Run an app on it
+#     with `gpu-run <app>` (also `prime-run`).
+#   - WLR_DRM_DEVICES already set (e.g. in .zprofile): left alone. Battery
+#     first on a wired machine: export WLR_DRM_DEVICES=/dev/dri/igpu
+#     (external displays on NVIDIA ports then don't work).
+set -u
+
+igpu=/dev/dri/igpu dgpu=/dev/dri/dgpu
+if [[ -z ${WLR_DRM_DEVICES-} && -e $igpu && -e $dgpu \
+      && $(readlink -f "$igpu") != "$(readlink -f "$dgpu")" ]]; then
+    dcard=$(basename "$(readlink -f "$dgpu")")
+    outputs=0
+    for c in /sys/class/drm/"$dcard"-*; do
+        [[ -e $c/status && $c != *Writeback* ]] && outputs=$((outputs + 1))
+    done
+    if (( outputs > 0 )); then
+        export WLR_DRM_DEVICES="$igpu:$dgpu"
+    else
+        export WLR_DRM_DEVICES="$igpu"
+        mesa=(/usr/share/glvnd/egl_vendor.d/*mesa*.json)
+        if [[ -e ${mesa[0]} ]]; then
+            __EGL_VENDOR_LIBRARY_FILENAMES=$(IFS=:; echo "${mesa[*]}")
+            export __EGL_VENDOR_LIBRARY_FILENAMES
+        fi
+    fi
+fi
+
+export XDG_CURRENT_DESKTOP=mango XDG_SESSION_DESKTOP=mango XDG_SESSION_TYPE=wayland
+export SSH_AUTH_SOCK="${XDG_RUNTIME_DIR}/gcr/ssh"   # gcr-ssh-agent.socket (gnome-keyring)
+
+state="${XDG_STATE_HOME:-$HOME/.local/state}/arch-setup"
+if [[ ! -e $state/first-login-done && -x /usr/local/lib/arch-setup/first-login.sh ]]; then
+    /usr/local/lib/arch-setup/first-login.sh >/dev/null 2>&1 &
+fi
+
+# Hand the session environment to systemd/D-Bus activated services (portals,
+# notifications, ...) as soon as Mango has created its Wayland socket.
+(
+    before=$(ls "$XDG_RUNTIME_DIR" 2>/dev/null)
+    for _ in $(seq 1 100); do
+        sleep 0.1
+        for s in "$XDG_RUNTIME_DIR"/wayland-*; do
+            [[ -S $s ]] || continue
+            name=${s##*/}
+            grep -qx "$name" <<<"$before" && continue
+            vars=(WAYLAND_DISPLAY)
+            for v in XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE PATH SSH_AUTH_SOCK \
+                     QT_QPA_PLATFORMTHEME XCURSOR_SIZE __EGL_VENDOR_LIBRARY_FILENAMES; do
+                [[ -n ${!v-} ]] && vars+=("$v")
+            done
+            WAYLAND_DISPLAY=$name dbus-update-activation-environment --systemd "${vars[@]}"
+            # Items that failed during installation: offer the post-install
+            # script in a terminal (until done or dismissed with [n]).
+            if compgen -G '/var/lib/arch-setup/pending/*.sh' >/dev/null \
+               && [[ ! -e $state/post-dismissed ]] && command -v arch-setup-post >/dev/null; then
+                sleep 2
+                WAYLAND_DISPLAY=$name ARCH_SETUP_POST_AUTO=1 \
+                    foot --app-id arch-setup-post --title "arch-setup post-install" arch-setup-post &
+            fi
+            exit 0
+        done
+    done
+) &
+
+# Detach Mango from the TTY. Otherwise everything it launches (fuzzel and the
+# apps/scripts started from it) inherits /dev/tty1 as stdin/stdout/stderr, so
+# `[ -t 1 ]` is true in a launcher-started script and TUI apps end up on the
+# hidden console instead of opening a terminal. stdout/stderr go to the
+# journal instead: journalctl -b -t mango
+systemd-cat --identifier=mango mango </dev/null
+status=$?
+(( status == 0 )) || printf 'Mango exited with status %d. Log: journalctl -b -t mango. Run mango-session to start it again.\n' "$status"
+exit "$status"

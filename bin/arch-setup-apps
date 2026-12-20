@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# arch-setup-apps: install optional software groups after the base install.
+#
+# Groups are config/packages/optional/<name>.txt (first lines: "# title: ..."
+# and a description comment). Packages that are not in the official repos are
+# built from the AUR with yay. A <name>.post next to it runs as root after the
+# packages (services, groups), then <name>.user runs as you (user services).
+# Offered once on the first login through
+# arch-setup-post; run it again any time, on any machine, to add more.
+# Groups whose packages are all installed are shown as installed and skipped;
+# partly installed groups only get their missing packages.
+#
+#   arch-setup-apps            choose interactively
+#   arch-setup-apps NAME ...   install these groups
+#   arch-setup-apps --list     show groups and their state
+set -uo pipefail
+
+ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+DIR=${ARCH_SETUP_OPTIONAL_DIR:-$ROOT/config/packages/optional}
+b=$'\e[1m' d=$'\e[2m' g=$'\e[32m' y=$'\e[33m' r=$'\e[31m' n=$'\e[0m'
+[[ -t 1 ]] || b='' d='' g='' y='' r='' n=''
+[[ $EUID -ne 0 ]] || { echo "Run as your user (sudo is used where needed)." >&2; exit 1; }
+
+mapfile -t OPT < <(find "$DIR" -maxdepth 1 -name '*.txt' -printf '%f\n' 2>/dev/null | sed 's/\.txt$//' | sort)
+(( ${#OPT[@]} )) || { echo "No optional groups in $DIR"; exit 0; }
+
+title() { sed -n 's/^# title: //p' "$DIR/$1.txt" | head -n1; }
+descr() { sed -n '2s/^# *//p' "$DIR/$1.txt"; }
+pkgs()  { sed -e 's/#.*//' "$DIR/$1.txt" | tr -s '[:space:]' '\n' | sed '/^$/d'; }
+state() {   # installed | partly | -
+    local p have=0 all=0
+    for p in $(pkgs "$1"); do all=$((all + 1)); pacman -Qq "$p" >/dev/null 2>&1 && have=$((have + 1)); done
+    if (( have == all )); then echo installed; elif (( have )); then echo partly; else echo -; fi
+}
+
+show() {
+    local i s mark
+    echo "${b}Optional software${n}"
+    for i in "${!OPT[@]}"; do
+        s=$(state "${OPT[i]}")
+        mark=' '; [[ ${SEL[i]-0} == 1 ]] && mark='x'
+        [[ $s == installed ]] && mark='✓'
+        case $s in installed) s="${g}installed${n}" ;; partly) s="${y}partly installed${n}" ;; *) s='' ;; esac
+        printf ' [%s] %2d  %s%-17s%s %s %s\n     %s%s%s\n' "$mark" "$((i + 1))" "$b" "${OPT[i]}" "$n" "$(title "${OPT[i]}")" "$s" "$d" "$(descr "${OPT[i]}")" "$n"
+    done
+}
+
+install_groups() {   # install_groups NAME...
+    local grp p want=() aur=() post hook todo=()
+    for grp in "$@"; do
+        [[ -f $DIR/$grp.txt ]] || { echo "${r}unknown group: $grp${n}"; return 1; }
+        if [[ $(state "$grp") == installed ]]; then
+            echo "${g}$grp${n}: already installed, skipped"; continue
+        fi
+        todo+=("$grp")
+        for p in $(pkgs "$grp"); do
+            pacman -Qq "$p" >/dev/null 2>&1 && continue          # already in place
+            if pacman -Si "$p" >/dev/null 2>&1; then want+=("$p"); else aur+=("$p"); fi
+        done
+    done
+    (( ${#todo[@]} )) || { echo "Nothing to install."; return 0; }
+    set -- "${todo[@]}"
+    if (( ${#want[@]} )); then
+        echo "${b}==> pacman: ${want[*]}${n}"
+        sudo pacman -S --needed --noconfirm "${want[@]}" || { echo "${r}pacman failed${n}"; return 1; }
+    fi
+    if (( ${#aur[@]} )); then
+        command -v yay >/dev/null || { echo "${r}Not in the repos and yay is missing: ${aur[*]}${n}"; return 1; }
+        echo "${b}==> AUR (yay): ${aur[*]}${n}"
+        yay -S --needed --noconfirm --answerclean None --answerdiff None --removemake "${aur[@]}" \
+            || { echo "${r}yay failed${n}"; return 1; }
+    fi
+    for grp in "$@"; do
+        post=$DIR/$grp.post hook=$DIR/$grp.user
+        [[ -f $post || -f $hook ]] || continue
+        echo "${b}==> setup: $grp${n}"
+        if [[ -f $post ]]; then sudo bash "$post" "$USER" || echo "${y}$grp: setup step reported errors${n}"; fi
+        if [[ -f $hook ]]; then bash "$hook" || echo "${y}$grp: user setup step reported errors${n}"; fi
+    done
+    echo "${g}Done:${n} $*"
+}
+
+case ${1-} in
+    --list|-l) SEL=(); show; exit 0 ;;
+    -h|--help) sed -n '2,/^set /{/^#/p}' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    '') ;;
+    *) install_groups "$@"; exit ;;
+esac
+
+SEL=()
+while :; do
+    clear 2>/dev/null || true
+    show
+    echo
+    echo "  numbers toggle (e.g. 1 3; ✓ = installed, skipped)   a = all not installed   Enter = install selected   q = quit"
+    read -r -p "> " line || exit 0
+    case $line in
+        q|Q) exit 0 ;;
+        a|A) for i in "${!OPT[@]}"; do [[ $(state "${OPT[i]}") == installed ]] || SEL[i]=1; done ;;
+        '')
+            chosen=()
+            for i in "${!OPT[@]}"; do [[ ${SEL[i]-0} == 1 ]] && chosen+=("${OPT[i]}"); done
+            if (( ${#chosen[@]} == 0 )); then
+                read -r -p "Nothing selected. Quit? [Y/n] " yn
+                [[ ${yn:-y} == [nN]* ]] && continue
+                exit 0
+            fi
+            install_groups "${chosen[@]}"; exit ;;
+        *)
+            for t in $line; do
+                [[ $t =~ ^[0-9]+$ ]] && (( t >= 1 && t <= ${#OPT[@]} )) || continue
+                i=$((t - 1))
+                [[ $(state "${OPT[i]}") == installed ]] && continue   # nothing to add
+                [[ ${SEL[i]-0} == 1 ]] && SEL[i]=0 || SEL[i]=1
+            done ;;
+    esac
+done

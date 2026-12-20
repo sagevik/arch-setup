@@ -1,0 +1,11 @@
+# Mango session: everything the compositor config, autostart and keybinds use
+mangowm polkit polkit-gnome foot fuzzel quickshell qt6-svg kanshi swaybg hypridle hyprlock conky
+cliphist wl-clipboard wl-mirror wlr-randr wdisplays wev
+grim slurp satty libnotify playerctl
+xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk xorg-xwayland
+xdg-utils xdg-user-dirs xdg-user-dirs-gtk desktop-file-utils
+qt5-wayland qt6-wayland gcr-4 gnome-keyring
+# Theme (gsettings on first login)
+adwaita-fonts adwaita-icon-theme adwaita-cursors papirus-icon-theme
+# Files and disks
+nautilus sushi gvfs gvfs-mtp gvfs-smb gst-thumbnailers baobab gnome-disk-utility

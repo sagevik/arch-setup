@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# arch-setup-verify: post-install report for the base install. Safe to run any time.
+#   arch-setup-verify            as the user in the Mango session (uses sudo where needed)
+#   arch-setup-verify --system   as root (used by the first-boot service)
+set -uo pipefail
+
+ARCH_SETUP_ROOT=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
+# shellcheck source=../config/settings.conf
+source "$ARCH_SETUP_ROOT/config/settings.conf"
+
+SYSTEM=0; [[ ${1-} == --system ]] && SYSTEM=1
+pass=0 warnc=0 fail=0
+ok()  { printf '  \e[32mPASS\e[0m %s\n' "$*"; pass=$((pass + 1)); }
+wrn() { printf '  \e[33mWARN\e[0m %s\n' "$*"; warnc=$((warnc + 1)); }
+bad() { printf '  \e[31mFAIL\e[0m %s\n' "$*"; fail=$((fail + 1)); }
+sec() { printf '\n\e[1m%s\e[0m\n' "$*"; }
+asroot() { if [[ $EUID -eq 0 ]]; then "$@"; else sudo "$@"; fi; }
+
+sec "Boot"
+grep -q 'GRUB' <<<"$(efibootmgr 2>/dev/null)" && ok "GRUB boot entry in NVRAM" || wrn "no GRUB NVRAM entry (fallback EFI/BOOT/BOOTX64.EFI is used)"
+asroot test -f /efi/EFI/BOOT/BOOTX64.EFI && ok "fallback bootloader on ESP" || wrn "no fallback bootloader on ESP"
+if [[ -f /boot/grub/grub.cfg ]]; then
+    ok "grub.cfg present"
+    grep -q 'snapshots' /boot/grub/grub-btrfs.cfg 2>/dev/null && ok "grub-btrfs snapshot menu generated" || wrn "no grub-btrfs menu yet (needs at least one snapshot)"
+else bad "/boot/grub/grub.cfg missing"; fi
+for k in "${KERNELS[@]}"; do
+    [[ -f /boot/vmlinuz-$k ]] && ok "kernel $k in /boot (inside @, part of snapshots)" || bad "kernel $k missing"
+done
+grep -q grub-btrfs-overlayfs /etc/mkinitcpio.conf && ok "overlayfs hook (writable snapshot boots)" || wrn "no grub-btrfs-overlayfs hook"
+
+sec "Snapshots"
+[[ -f /etc/snapper/configs/root ]] && ok "snapper config 'root'" || bad "no snapper config 'root'"
+pacman -Qq snap-pac >/dev/null 2>&1 && ok "snap-pac installed (pre/post snapshots on every pacman run)" || bad "snap-pac missing"
+n=$(asroot snapper -c root list 2>/dev/null | awk 'NR>2' | grep -vcE '^ *0 ' || true)
+(( n > 0 )) && ok "$n snapshot(s) (limit $SNAPSHOT_LIMIT)" || wrn "no snapshots yet"
+for u in grub-btrfsd.service snapper-cleanup.timer; do
+    systemctl is-enabled "$u" >/dev/null 2>&1 && ok "enabled: $u" || bad "not enabled: $u"
+done
+grep -q 'subvolid=' /etc/fstab && bad "fstab contains subvolid= (breaks rollbacks)" || ok "fstab mounts by subvol name"
+for m in / /home /.snapshots /var/log /var/cache/pacman/pkg /efi; do
+    findmnt -n "$m" >/dev/null && ok "mounted: $m" || bad "not mounted: $m"
+done
+
+sec "System"
+if [[ -d ~/dots/system || -d ~/dots/system_$(cat /etc/hostname 2>/dev/null) ]]; then
+    sd=$(arch-setup-sysfiles --user "$USER" --diff 2>/dev/null | grep -c '^==> ')
+    (( sd == 0 )) && ok "system files from ~/dots/system installed" || wrn "$sd system file(s) differ from ~/dots/system (sudo arch-setup-sysfiles)"
+fi
+pend=$(find /var/lib/arch-setup/pending -maxdepth 1 -name '*.sh' 2>/dev/null | wc -l)
+(( pend == 0 )) && ok "nothing pending from the installation" || bad "$pend item(s) failed during installation: run arch-setup-post"
+failed=$(systemctl --failed --no-legend --plain | awk '{print $1}' | tr '\n' ' ')
+[[ -z $failed ]] && ok "no failed system units" || bad "failed units: $failed"
+for u in NetworkManager systemd-timesyncd bluetooth ufw avahi-daemon cups.socket tlp \
+         paccache.timer reflector.timer virtqemud.socket; do
+    systemctl cat "$u" >/dev/null 2>&1 || continue
+    systemctl is-enabled "$u" >/dev/null 2>&1 && ok "enabled: $u" || wrn "not enabled: $u"
+done
+pacman -Qq yay >/dev/null 2>&1 && ok "yay installed" || wrn "yay not installed"
+mapfile -t aur < <(sed -e 's/#.*//' "$ARCH_SETUP_ROOT/config/packages/aur.txt" 2>/dev/null | tr -s '[:space:]' '\n' | sed '/^$/d')
+for p in "${aur[@]}"; do
+    pacman -Qq "$p" >/dev/null 2>&1 && ok "AUR: $p" || wrn "AUR package $p not installed (arch-setup-post retries it)"
+done
+[[ -e /etc/sudoers.d/99-arch-setup-aur ]] && bad "installer sudoers drop-in still present: /etc/sudoers.d/99-arch-setup-aur" || true
+grep -q 'Status: active' <<<"$(asroot ufw status 2>/dev/null)" && ok "firewall active" || wrn "firewall not active"
+if [[ -r /sys/class/power_supply/BAT0/charge_control_end_threshold ]]; then
+    s=$(cat /sys/class/power_supply/BAT0/charge_control_start_threshold 2>/dev/null || echo ?)
+    e=$(cat /sys/class/power_supply/BAT0/charge_control_end_threshold)
+    [[ $s == "$CHARGE_START" && $e == "$CHARGE_STOP" ]] && ok "charge thresholds $s/$e" || wrn "charge thresholds $s/$e (expected $CHARGE_START/$CHARGE_STOP)"
+fi
+systemctl is-enabled getty@tty1.service >/dev/null 2>&1 && ok "tty1 login prompt" || wrn "getty@tty1 not enabled"
+[[ -e /etc/systemd/system/getty@tty1.service.d/autologin.conf ]] && wrn "autologin is configured" || ok "no autologin (login with username + password)"
+
+# NVIDIA dGPU from sysfs vendor/class (cached attributes). Not lspci: reading
+# PCI config space resumes a runtime-suspended GPU, so the power state below
+# would always read "active".
+nv_pci=()
+for p in /sys/bus/pci/devices/*; do
+    [[ $(cat "$p/vendor" 2>/dev/null) == 0x10de && $(cat "$p/class" 2>/dev/null) == 0x03* ]] && nv_pci+=("$p")
+done
+if (( ${#nv_pci[@]} )); then
+    sec "NVIDIA"
+    if pacman -Qq nvidia-open-dkms >/dev/null 2>&1; then
+        ok "nvidia-open-dkms $(pacman -Q nvidia-open-dkms | cut -d' ' -f2)"
+        dk=$(dkms status nvidia 2>/dev/null)
+        for d in /usr/lib/modules/*/; do
+            [[ -f $d/pkgbase ]] || continue
+            kv=$(basename "$d")
+            grep -F ", $kv," <<<"$dk" | grep -q ': installed' && ok "DKMS module built for $kv" \
+                || bad "DKMS module missing for $kv (logs: /var/log/arch-setup/nvidia-dkms-*, rebuild: sudo dkms autoinstall)"
+        done
+        # /sys/module, not `lsmod | grep -q`: under pipefail grep -q exiting early
+        # kills lsmod with SIGPIPE and the check reports a loaded module as missing.
+        [[ -d /sys/module/nvidia ]] && ok "nvidia module loaded" || bad "nvidia module not loaded"
+        [[ -d /sys/module/nvidia_drm ]] && ok "nvidia_drm loaded (modeset=$(cat /sys/module/nvidia_drm/parameters/modeset 2>/dev/null))" || bad "nvidia_drm not loaded"
+        [[ -d /sys/module/nouveau ]] && bad "nouveau loaded" || ok "nouveau not loaded"
+        grep -qw kms /etc/mkinitcpio.conf && wrn "kms hook still in mkinitcpio.conf (nouveau in initramfs)" || ok "no kms hook in initramfs"
+        for p in "${nv_pci[@]}"; do
+            ok "dGPU ${p##*/} power: control=$(cat "$p/power/control") state=$(cat "$p/power/runtime_status") (suspended for $(( $(cat "$p/power/runtime_suspended_time" 2>/dev/null || echo 0) / 1000 )) s since boot)"
+        done
+        for p in /proc/driver/nvidia/gpus/*/power; do
+            [[ -r $p ]] || continue
+            ok "dGPU $(awk -F': *' '/Runtime D3 status/ {d=$2} /^Video Memory:/ {v=$2} END {print "runtime D3: " d ", video memory: " v}' "$p")"
+        done
+    else
+        wrn "NVIDIA GPU present but no nvidia-open-dkms (nouveau in use)"
+    fi
+fi
+
+if (( ! SYSTEM )); then
+    sec "Session (run inside Mango)"
+    [[ ${XDG_CURRENT_DESKTOP-} == mango ]] && ok "XDG_CURRENT_DESKTOP=mango" || wrn "not running inside the Mango session"
+    [[ -n ${WLR_DRM_DEVICES-} ]] && ok "Mango GPUs: $WLR_DRM_DEVICES" || ok "Mango GPUs: wlroots default (single GPU or no pinning)"
+    if mpid=$(pgrep -u "$USER" -x mango | head -n1) && [[ -n $mpid ]]; then
+        [[ $(readlink "/proc/$mpid/fd/1") == /dev/tty* ]] \
+            && bad "mango stdout is a TTY: launcher-started TUI scripts won't open a terminal (update mango-session)" \
+            || ok "mango detached from the TTY (output in journalctl -b -t mango)"
+    fi
+    systemctl --user is-active --quiet pipewire.socket && ok "pipewire socket active" || wrn "pipewire socket not active"
+    [[ -d ~/dots/.git ]] && ok "dotfiles cloned in ~/dots" || bad "no dotfiles in ~/dots"
+    [[ -L ~/.config/mango || -L ~/.config/mango/config.conf ]] && ok "mango config stowed" || wrn "mango config in ~/.config is not a stow link"
+    [[ -d ~/scripts/bin ]] && ok "scripts cloned in ~/scripts" || bad "no ~/scripts/bin"
+    [[ ":$PATH:" == *":$HOME/scripts/bin:"* ]] && ok "scripts/bin in PATH" || bad "scripts/bin not in PATH (re-login)"
+    [[ -L ~/.config/nvim && -d ~/Develop/nvim/.git ]] && ok "nvim config: ~/.config/nvim -> ~/Develop/nvim" || bad "nvim config link missing"
+    [[ -d ~/Pictures/wallpapers ]] && ok "wallpapers in ~/Pictures/wallpapers" || bad "no ~/Pictures/wallpapers"
+    [[ -e ~/Pictures/wallpapers/.current ]] || wrn "wallpapers/.current missing (swaybg autostart uses it)"
+    if command -v rustup >/dev/null 2>&1; then
+        grep -q '^stable' <<<"$(rustup default 2>/dev/null)" && ok "rust: default toolchain stable" || bad "rust: no stable default (rustup default stable)"
+    fi
+    [[ -x ~/.cargo/bin/drift ]] && ok "drift installed in ~/.cargo/bin" || bad "drift missing (cd ~/Develop/github/drift && cargo install --locked --path .)"
+    command -v yt-dlp >/dev/null && command -v mpv >/dev/null && ok "mpv + yt-dlp present (drift)" || bad "mpv or yt-dlp missing (drift needs both)"
+    [[ -x ~/.cargo/bin/zk-graph ]] && ok "zk-graph installed in ~/.cargo/bin" || bad "zk-graph missing (cd ~/Develop/zk-graph-view && cargo install --locked --path .)"
+    for b in marks mango-ctl; do
+        [[ -x ~/.local/bin/$b ]] && ok "$b installed in ~/.local/bin" || bad "$b missing (sources in ~/Develop/$b)"
+    done
+    for d in Desktop Documents Downloads Music Pictures Videos Develop; do
+        [[ -d ~/$d ]] || { wrn "missing ~/$d"; continue; }
+    done
+    ok "XDG user directories checked"
+    [[ $(ulimit -r) -ge 90 ]] && ok "realtime priority limit $(ulimit -r)" || wrn "realtime priority limit $(ulimit -r) (realtime group, re-login)"
+fi
+
+sec "Housekeeping"
+olds=$(asroot sh -c 'd=$(mktemp -d); mount -o subvolid=5 "$(findmnt -no SOURCE /home | sed "s/\[.*//")" "$d" && ls -d "$d"/@old_* 2>/dev/null | xargs -rn1 basename; umount "$d"; rmdir "$d"' 2>/dev/null)
+[[ -n $olds ]] && wrn "old root subvolume(s): $(echo "$olds" | tr '\n' ' ')(sudo arch-setup-cleanup-old-root)" || ok "no old root subvolumes"
+
+printf '\n%d passed, %d warnings, %d failed\n' "$pass" "$warnc" "$fail"
+(( fail == 0 ))

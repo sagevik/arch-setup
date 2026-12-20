@@ -1,0 +1,3 @@
+# title: Media tools
+# VLC, OBS Studio, HandBrake, webcam tools
+vlc vlc-plugin-ffmpeg vlc-plugin-x264 obs-studio handbrake v4l-utils

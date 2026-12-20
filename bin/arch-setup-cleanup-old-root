@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# arch-setup-cleanup-old-root: delete the @old_<timestamp> root subvolume(s)
+# left by a keep-home reinstall, once the new system works.
+set -euo pipefail
+[[ $EUID -eq 0 ]] || exec sudo "$0" "$@"
+
+src=$(findmnt -no SOURCE /home | sed 's/\[.*//')
+top=$(mktemp -d)
+trap 'umount "$top" 2>/dev/null; rmdir "$top"' EXIT
+mount -o subvolid=5 "$src" "$top"
+
+mapfile -t olds < <(find "$top" -mindepth 1 -maxdepth 1 -name '@old_*' -printf '%f\n' | sort)
+(( ${#olds[@]} )) || { echo "No @old_* subvolumes."; exit 0; }
+printf 'Old root subvolumes:\n'; printf '  %s\n' "${olds[@]}"
+read -r -p "Delete all of them? [y/N] " a
+[[ ${a,,} == y* ]] || exit 0
+
+delete_tree() {
+    local p=$1 child
+    while read -r child; do
+        [[ -n $child ]] && delete_tree "$top/${child#<FS_TREE>/}"
+    done < <(btrfs subvolume list -o "$p" | awk '{print $NF}')
+    btrfs subvolume delete "$p"
+}
+for o in "${olds[@]}"; do delete_tree "$top/$o"; done
+sed -i 's/^OLD_ROOT=.*/OLD_ROOT=/' /opt/arch-setup/state/install.env 2>/dev/null || true
+echo "Done."

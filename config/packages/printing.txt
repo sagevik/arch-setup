@@ -1,0 +1,2 @@
+# Driverless printing/scanning (Brother DCP-L3517CDW over Wi-Fi)
+cups cups-pdf system-config-printer simple-scan sane-airscan

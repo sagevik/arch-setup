@@ -1,0 +1,4 @@
+# Apps behind keybinds and scripts (browser, web, media, image/pdf viewers, passwords)
+librewolf chromium signal-desktop
+mpv mpv-mpris yt-dlp ffmpeg swayimg zathura zathura-pdf-mupdf
+keepassxc qalculate-gtk

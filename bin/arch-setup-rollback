@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# arch-setup-rollback: make a snapper snapshot the new root (flat btrfs layout).
+#
+#   1. Boot the snapshot from the GRUB menu ("Arch Linux snapshots") and check it works.
+#   2. sudo arch-setup-rollback          (uses the booted snapshot)
+#      sudo arch-setup-rollback 42       (or any snapshot number from `snapper list`)
+#   3. Reboot.
+#
+# The current root is kept as @old_<timestamp>; delete it later with
+# arch-setup-cleanup-old-root. /boot is inside @, so the kernel matches.
+set -euo pipefail
+[[ $EUID -eq 0 ]] || exec sudo "$0" "$@"
+
+# /home is always the btrfs @home subvolume, also when / is an overlayfs
+# (snapshot booted via grub-btrfs-overlayfs).
+src=$(findmnt -no SOURCE /home)
+dev=${src%%[*}
+booted=$(grep -oE 'subvol=/?@snapshots/[0-9]+/snapshot' /proc/cmdline | grep -oE '[0-9]+' | head -n1 || true)
+
+n=${1:-$booted}
+if [[ -z $n ]]; then
+    snapper -c root list
+    read -r -p "Snapshot number to roll back to: " n
+fi
+[[ $n =~ ^[0-9]+$ ]] || { echo "Not a snapshot number: $n" >&2; exit 1; }
+
+top=$(mktemp -d)
+trap 'umount "$top" 2>/dev/null; rmdir "$top"' EXIT
+mount -o subvolid=5 "$dev" "$top"
+snap=$top/@snapshots/$n/snapshot
+[[ -d $snap ]] || { echo "Snapshot $n not found ($snap)" >&2; exit 1; }
+
+desc=$(sed -nE 's|.*<description>(.*)</description>.*|\1|p' "$top/@snapshots/$n/info.xml" 2>/dev/null || true)
+echo "Roll back to snapshot $n${desc:+ ($desc)}${booted:+, currently booted: $booted}"
+read -r -p "Type ROLLBACK to continue: " a
+[[ $a == ROLLBACK ]] || exit 1
+
+ts=$(date +%Y%m%d-%H%M%S)
+mv "$top/@" "$top/@old_$ts"
+btrfs subvolume snapshot "$snap" "$top/@"
+echo "Done. Old root kept as @old_$ts. Reboot now; delete it later with arch-setup-cleanup-old-root."

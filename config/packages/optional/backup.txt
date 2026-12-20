@@ -1,0 +1,5 @@
+# title: Backup (Jottacloud, paid subscription)
+# Jottacloud client jotta-cli (AUR). NOTE: Jottacloud is a paid subscription service
+# jotta-cli: needs a Jottacloud subscription (jotta-cli login after install).
+# setup: loginctl enable-linger <user> (.post), run_jottad as the user (.user).
+jotta-cli

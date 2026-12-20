@@ -1,0 +1,5 @@
+# Run as the user by arch-setup-apps after the .post step (needs the user's
+# systemd instance, i.e. a login session). run_jottad enables and starts the
+# jottad user service.
+run_jottad
+echo "Jottacloud: log in with 'jotta-cli login', then see 'jotta-cli help'."

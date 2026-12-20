@@ -1,0 +1,4 @@
+# Run as root by arch-setup-apps after the packages: $1 = user.
+# jottad runs in the user's systemd instance; lingering starts that instance at
+# boot, so the daemon runs without a login.
+loginctl enable-linger "$1"

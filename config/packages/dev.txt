@@ -1,0 +1,4 @@
+# Development (go/rust build own tools; nvim with LSPs; notes with zk)
+go rustup python uv python-pipx npm clang cmake meson ninja
+neovim tmux bash-language-server lua-language-server pyright tree-sitter-cli
+stow jq ripgrep fd fzf bat eza zoxide yazi zk

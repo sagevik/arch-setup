@@ -1,0 +1,6 @@
+# title: Audio production
+# DAW helpers, CLAP/VST3 plugins, Cardinal, tagging (adds you to the realtime group)
+realtime-privileges qpwgraph carla
+cardinal cardinal-data cardinal-standalone cardinal-vst3
+dexed-clap surge-xt-clap lsp-plugins-vst3 lsp-plugins-docs linuxsampler
+audacity picard

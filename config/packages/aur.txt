@@ -1,0 +1,4 @@
+# AUR packages in the base install, built with yay right after it (setup step yay).
+# A failed build only gives a warning and is offered again by arch-setup-post.
+# Other AUR packages are optional groups (config/packages/optional/).
+dragon-drop          # drag and drop from yazi

@@ -1,0 +1,15 @@
+[Unit]
+Description=arch-setup: finish installation on first boot
+Wants=network-online.target
+After=local-fs.target dbus.service network-online.target virtstoraged.socket
+ConditionPathExists=!/var/lib/arch-setup/firstboot.done
+
+[Service]
+Type=oneshot
+ExecStart=/opt/arch-setup/firstboot.sh
+StandardOutput=append:/var/log/arch-setup/firstboot.log
+StandardError=inherit
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

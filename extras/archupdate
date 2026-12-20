@@ -1,0 +1,3 @@
+#!/bin/sh
+# archupdate: kept for old keybinds/scripts; the update logic is arch-setup-update.
+exec arch-setup-update "$@"

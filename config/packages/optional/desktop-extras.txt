@@ -1,0 +1,3 @@
+# title: Desktop extras
+# wtype, ydotool, zenity, qt6ct, VeraCrypt
+wtype ydotool zenity qt6ct veracrypt

@@ -1,0 +1,6 @@
+# Run as root by arch-setup-apps after the packages: $1 = user.
+user=$1
+systemctl enable --now virtqemud.socket virtnetworkd.socket virtstoraged.socket virtnodedevd.socket
+usermod -aG libvirt "$user"
+/opt/arch-setup/bin/arch-setup-vmpool "$user" || echo "VM pool setup failed (run: sudo arch-setup-vmpool $user)"
+echo "Log out and in again for the libvirt group to apply."

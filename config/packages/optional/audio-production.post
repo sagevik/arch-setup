@@ -1,0 +1,3 @@
+# Run as root by arch-setup-apps after the packages: $1 = user.
+usermod -aG realtime "$1"
+echo "Log out and in again for the realtime group to apply."
